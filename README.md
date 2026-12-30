@@ -19,6 +19,8 @@ npm start
 
 Open http://localhost:3000. The front desk key is printed in the log when the app starts, or set your own in `OPS_API_KEY`. Create a quiz with any reservation number, then open its link as the guest.
 
+If port 3000 is taken, use another one: `PORT=3001 npm start`, or change `PORT` in `.env`.
+
 **LLM key (optional).** Put a free [Groq](https://console.groq.com/keys) key in `LLM_API_KEY`. Without one, the app works the same with questions built by code. `npm run check:llm` prints a sample quiz for each building, with what was rejected and why, and saves nothing. I tested it with Groq's `gpt-oss-120b` writing and `gpt-oss-20b` verifying. My free account allows 8,000 tokens per minute for each model and a quiz used 3,000 to 4,500 on the writing one, so creating several quizzes in the same minute is slower and can bring in more code-built questions.
 
 **House rules.** `HOUSE_RULES_URLS` is a list of `id=url` pairs. A raw GitHub file, a raw Gist and a normal Gist link all work, and a new building needs no code change. To use the copies in `./rules` instead, run `npm run rules` in another terminal and switch to the commented line in `.env`.
