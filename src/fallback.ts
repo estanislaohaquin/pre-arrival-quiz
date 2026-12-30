@@ -20,6 +20,7 @@ const PATTERNS: [Kind, RegExp][] = [
   ["quantity", new RegExp(String.raw`\b(\d+(\.\d+)?|${WORDS.slice(2).join("|")}) (kg|m|hours|days|weeks|nights)\b`)],
 ];
 
+/** The first value of the rule that can be changed for a wrong one. Ranges go before single times, which they contain. */
 function findValue(text: string, kinds: Kind[] = ["price", "range", "time", "quantity"]): Value | null {
   for (const [kind, re] of PATTERNS) {
     if (!kinds.includes(kind)) continue;
@@ -36,6 +37,7 @@ function shiftTime(time: string, hours: number): string {
   return `${h24 % 12 || 12}:${m[2]} ${h24 < 12 ? "AM" : "PM"}`;
 }
 
+/** Believable wrong values of the same kind, such as nearby times or rounded prices. */
 function alternatives(value: Value): string[] {
   const { kind, raw } = value;
   let out: string[];
@@ -68,12 +70,14 @@ function alternatives(value: Value): string[] {
  */
 const LIMIT = /\b(past|after|before|until|within|than|over|under|up to|least|most|from|by)\s*$/i;
 
+/** The rule with its value changed, or null when the result could still be true. */
 function falseVersion(rule: Rule, rng: Rng): string | null {
   const value = findValue(rule.text, ["price", "range", "time"]);
   if (!value || LIMIT.test(rule.text.slice(0, value.index))) return null;
   return rule.text.replaceAll(value.raw, () => shuffle(alternatives(value), rng)[0]!);
 }
 
+/** "Quiet hours start at _____", with the real value and three wrong ones. */
 function fillTheBlank(rule: Rule, rng: Rng): Omit<Draft, "taskId"> | null {
   const value = findValue(rule.text);
   if (!value) return null;
@@ -85,6 +89,7 @@ function fillTheBlank(rule: Rule, rng: Rng): Omit<Draft, "taskId"> | null {
   };
 }
 
+/** The rules as they are, next to altered versions of other rules. Works for rules that have no value to hide. */
 function trueStatements(truths: Rule[], all: Rule[], rng: Rng): Omit<Draft, "taskId"> | null {
   const section = truths[0]!.section;
   // Never alter a rule that is also shown as true: the pair would give the answer away.
@@ -107,6 +112,7 @@ function trueStatements(truths: Rule[], all: Rule[], rng: Rng): Omit<Draft, "tas
   };
 }
 
+/** Builds the question for a task, or returns null when its rules do not allow either format. */
 export function fallbackQuestion(task: Task, all: Rule[], rng: Rng): Draft | null {
   if (task.rules.length === 0) return null;
   const blank = task.rules.length === 1 ? fillTheBlank(task.rules[0]!, rng) : null;

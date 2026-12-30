@@ -51,7 +51,7 @@ describe.each(BUILDINGS)("plan for %s", (id) => {
 
 it("still builds a quiz when the page has few sections", () => {
   const rules = Array.from({ length: 8 }, (_, i) => ({ key: `k${i}`, section: i % 2 ? "A" : "B", text: `Rule number ${i}.` }));
-  const doc = { title: "", hash: "", rules, sections: new Map() };
+  const doc = { hash: "", rules, sections: new Map() };
   const tasks = planQuiz({ doc, size: 6, rng: seeded("1"), asked: none() });
   expect(tasks.length).toBe(6);
   expect(new Set(tasks.flatMap((t) => t.rules.map((r) => r.key))).size).toBe(8);

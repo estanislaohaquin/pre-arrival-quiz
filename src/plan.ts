@@ -21,7 +21,7 @@ export interface PlanInput {
   known?: Set<string>;
 }
 
-export const MULTIPLE_ANSWER_QUESTIONS = 2;
+const MULTIPLE_ANSWER_QUESTIONS = 2;
 
 /** Decides which rules a quiz asks about. No LLM takes part in this. */
 export function planQuiz({ doc, size, rng, asked, missed = new Map(), known = new Set() }: PlanInput): Task[] {
@@ -55,8 +55,10 @@ export function planQuiz({ doc, size, rng, asked, missed = new Map(), known = ne
   }
 
   // Two of the questions get a second rule from the same section, so they have several correct answers.
+  // Rules that contain each other share a sentence, so they would not make two separate answers.
   const partnerFor = (rule: Rule) =>
     free.get(rule.section)!.find((r) => !r.text.includes(rule.text) && !rule.text.includes(r.text));
+  // On a retake, sections with missed rules get them first, so more of the missed rules fit.
   const candidates = shuffle(picks, rng).sort((a, b) => missedIn(b[0]!.section) - missedIn(a[0]!.section));
   let multiple = 0;
   for (const pick of candidates) {

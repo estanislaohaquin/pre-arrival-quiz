@@ -1,5 +1,5 @@
 export const MAX_SCORE = 4;
-export const WEIGHT_GROWTH = 1.1;
+const WEIGHT_GROWTH = 1.1;
 
 /** Weight of the question at a 0-based position: 1, 1.1, 1.21, ... Rounded to remove float noise. */
 export function weightAt(position: number): number {
@@ -40,6 +40,7 @@ export function percentOf(score: number): number {
   return Math.floor(Number(((100 * score) / MAX_SCORE).toFixed(4)));
 }
 
+/** Average of the question scores by weight, so it stays between 0 and 4 for any number of questions. */
 export function finalScore(items: readonly { score: number; weight: number }[]): number {
   if (items.length === 0) throw new Error("cannot score an empty quiz");
   const total = items.reduce((sum, i) => sum + i.score * i.weight, 0);

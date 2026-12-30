@@ -9,7 +9,6 @@ export interface Rule {
 }
 
 export interface RulesDoc {
-  title: string;
   /** Hash of the whole page: changes when anyone edits the rules. */
   hash: string;
   rules: Rule[];
@@ -19,7 +18,7 @@ export interface RulesDoc {
 
 export const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
-// ---------- Read ----------
+// Read
 
 const MAX_LENGTH = 200_000;
 
@@ -35,9 +34,11 @@ export function rawUrl(url: string): string {
   return /\/raw(\/|$)/.test(path) ? url : `https://gist.github.com${path}/raw`;
 }
 
+/** Downloads the page. Throws when it is not usable, so the caller can fall back to a saved copy. */
 export async function fetchRules(url: string, timeoutMs = 5000): Promise<string> {
-  const res = await fetch(rawUrl(url), { signal: AbortSignal.timeout(timeoutMs) });
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`the house rules URL answered ${res.status}`);
+  // A private file or a wrong link often answers 200 with a login or preview page.
   if (/text\/html/i.test(res.headers.get("content-type") ?? "")) {
     throw new Error("the house rules URL returned a web page. Use the raw Markdown link");
   }
@@ -47,7 +48,7 @@ export async function fetchRules(url: string, timeoutMs = 5000): Promise<string>
   return text;
 }
 
-// ---------- Split into rules ----------
+// Split into rules
 
 const plainText = (markdown: string) =>
   markdown
@@ -56,6 +57,7 @@ const plainText = (markdown: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** The next sentence must start like one, so "e.g. pets" or "2.0 m" are not cut in half. */
 const splitSentences = (block: string) => block.split(/(?<=[.!?])\s+(?=[A-Z$"“])/);
 
 /** True for a sentence that leans on the one before it: "It stops working…", "The second ends the stay". */
@@ -66,7 +68,6 @@ const needsPrevious = (sentence: string) =>
 /** Works on bullets and on paragraphs: both become blocks, and every sentence of a block is a rule. */
 export function parseRules(markdown: string): RulesDoc {
   const blocks: { section: string; text: string }[] = [];
-  let title = "House rules";
   let section = "";
   let lines: string[] = [];
   const closeBlock = () => {
@@ -81,8 +82,8 @@ export function parseRules(markdown: string): RulesDoc {
     const bullet = /^\s*(?:[-*+]|\d+\.)\s+(.*)$/.exec(line);
     if (heading || bullet || line.trim() === "") closeBlock();
     if (heading) {
-      if (heading[1] === "#") title = plainText(heading[2]!);
-      else section = plainText(heading[2]!);
+      // A single # is the page title. Every other level starts a section.
+      if (heading[1] !== "#") section = plainText(heading[2]!);
     } else {
       lines.push(bullet ? bullet[1]! : line);
     }
@@ -97,9 +98,10 @@ export function parseRules(markdown: string): RulesDoc {
     const sentences = splitSentences(block.text);
     sentences.forEach((sentence, i) => {
       const text = i > 0 && needsPrevious(sentence) ? `${sentences[i - 1]} ${sentence}` : sentence;
+      // The key uses the sentence alone, so editing the previous one does not start a new count.
       const key = sha(`${block.section}\n${sentence}`.toLowerCase()).slice(0, 16);
       rules.set(key, { key, section: block.section, text });
     });
   }
-  return { title, hash: sha(markdown), rules: [...rules.values()], sections };
+  return { hash: sha(markdown), rules: [...rules.values()], sections };
 }

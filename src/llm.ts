@@ -50,6 +50,7 @@ export function createLlm(cfg: LlmConfig, onCall: (call: LlmCall) => void): Llm 
       signal: AbortSignal.timeout(Math.max(1, Math.min(cfg.timeoutMs, req.deadline - Date.now()))),
       body: JSON.stringify({
         model,
+        // The verifier should give the same answer every time. The writer may vary its wording.
         temperature: req.purpose === "verify" ? 0 : 0.4,
         max_tokens: req.maxTokens,
         ...(cfg.reasoningEffort && { reasoning_effort: cfg.reasoningEffort }),
@@ -68,6 +69,7 @@ export function createLlm(cfg: LlmConfig, onCall: (call: LlmCall) => void): Llm 
     const model = req.purpose === "verify" ? cfg.verifierModel : cfg.model;
     const start = performance.now();
     let tokens: number | null = null;
+    // Every call is recorded, also the ones that fail.
     const done = (error: string | null) =>
       onCall({ purpose: req.purpose, model, ok: !error, error, latencyMs: Math.round(performance.now() - start), tokens });
     try {
@@ -87,6 +89,7 @@ export function createLlm(cfg: LlmConfig, onCall: (call: LlmCall) => void): Llm 
       tokens = body.usage?.total_tokens ?? null;
       const content = body.choices?.[0]?.message?.content;
       if (!content) throw new Error("LLM returned no content");
+      // Models without structured outputs often wrap the JSON in a Markdown code block.
       const json: unknown = JSON.parse(content.replace(/^\s*```(?:json)?|```\s*$/g, ""));
       done(null);
       return json;

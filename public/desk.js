@@ -1,6 +1,7 @@
 import { api, el } from "/common.js";
 
 const $ = (id) => document.getElementById(id);
+// The key stays in this browser tab and is forgotten when the tab closes.
 const call = (method, path, body) =>
   api(method, `/api/desk${path}`, body, { authorization: `Bearer ${sessionStorage.getItem("deskKey") ?? ""}` });
 
@@ -14,6 +15,7 @@ const buildingName = (id) => id.split("-").map((word) => word.charAt(0).toUpperC
 
 const STATUS_CLASS = { ready: "ready", "needs review": "review" };
 
+/** The rules to go over with the guest, folded until someone opens them. */
 function attemptDetails(attempt) {
   if (attempt.missed.length === 0) return attempt.status === "not finished" ? "" : "Nothing missed";
   return el("details", {},

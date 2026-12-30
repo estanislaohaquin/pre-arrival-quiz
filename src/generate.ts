@@ -24,9 +24,9 @@ export interface GeneratedQuestion extends Draft {
   rules: Rule[];
 }
 
-export interface Rejection { taskId: string; question: string; reason: string }
+interface Rejection { taskId: string; question: string; reason: string }
 
-export interface GenerationReport {
+interface GenerationReport {
   llmQuestions: number;
   fallbackQuestions: number;
   rejections: Rejection[];
@@ -35,8 +35,9 @@ export interface GenerationReport {
 
 export const MIN_QUESTIONS = 5;
 
-// ---------- Write ----------
+// Write
 
+// Strict structured outputs need every property required and no extra ones.
 const obj = (properties: Record<string, object>) => ({
   type: "object",
   properties,
@@ -78,6 +79,7 @@ const cleanText = z
   .string()
   .transform((s) => s.replace(/[\u2010\u2011]/g, "-").replace(/[\s\u200b\u2060]+/g, " ").trim());
 
+// The same shape as WRITER_SCHEMA, checked again here because not every API enforces the schema it gets.
 const Envelope = z.object({ questions: z.array(z.unknown()) });
 const WrittenQuestion = z.object({
   taskId: z.string(),
@@ -88,8 +90,9 @@ const WrittenQuestion = z.object({
 });
 type WrittenQuestion = z.infer<typeof WrittenQuestion>;
 
-// ---------- Check ----------
+// Check
 
+/** Ignores case, quotes, Markdown and dash style, so a quote is compared by its words. */
 const norm = (s: string) =>
   s.toLowerCase().replace(/[’‘]/g, "'").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[*_`"“”]/g, "").replace(/\s+/g, " ").trim().replace(/[.;]$/, "");
 
@@ -109,6 +112,7 @@ export function valuesIn(text: string): Set<string> {
 /** The rule of the task that contains this quote. */
 function quotedRule(evidence: string, task: Task): Rule | null {
   const quote = norm(evidence);
+  // A very short quote, such as "the", would match almost any rule.
   return quote.length < 8 ? null : (task.rules.find((r) => norm(r.text).includes(quote)) ?? null);
 }
 
@@ -136,6 +140,7 @@ export function checkQuestion(q: WrittenQuestion, task: Task, doc: RulesDoc): st
   const notQuoted = correct[quoted.indexOf(null)];
   if (notQuoted) return `the evidence is not a quote from the rules of the task: "${notQuoted.evidence}"`;
   if (new Set(quoted).size !== task.rules.length) return "each correct option must come from a different rule";
+  // The whole section counts, because the previous sentence may hold the number.
   const known = valuesIn(doc.sections.get(task.rules[0]!.section) ?? "");
   for (const option of correct) {
     for (const value of valuesIn(option.text)) {
@@ -145,7 +150,7 @@ export function checkQuestion(q: WrittenQuestion, task: Task, doc: RulesDoc): st
   return null;
 }
 
-// ---------- Verify ----------
+// Verify
 
 const VERIFIER_SCHEMA = obj({
   answers: arr(obj({ taskId: str, correctOptions: arr({ type: "integer" }), answerable: { type: "boolean" } })),
@@ -163,16 +168,17 @@ const VerifierAnswer = z.object({
   answerable: z.boolean(),
 });
 
-// ---------- Run ----------
+// Run
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export interface GenerateInput extends PlanInput {
+interface GenerateInput extends PlanInput {
   llm: Llm | null;
   /** Time limit for all the LLM calls of one quiz together. */
   budgetMs: number;
 }
 
+/** Always tries to return a full quiz. An LLM problem ends up in the report, never as an error. */
 export async function generateQuiz(
   input: GenerateInput,
 ): Promise<{ questions: GeneratedQuestion[]; report: GenerationReport }> {
@@ -183,6 +189,7 @@ export async function generateQuiz(
 
   if (llm) {
     const deadline = Date.now() + input.budgetMs;
+    // Two rounds: the second one only gets the questions rejected in the first.
     for (let round = 0; round < 2 && accepted.size < tasks.length && Date.now() < deadline; round++) {
       const open = tasks.filter((t) => !accepted.has(t.id));
       try {
@@ -220,6 +227,7 @@ function fallbackFor(task: Task, spare: Rule[], all: Rule[], rng: Rng): Generate
   return null;
 }
 
+/** One round: writes the open tasks and returns the questions that passed the checks and the verifier. */
 async function writeAndVerify(
   tasks: Task[],
   doc: RulesDoc,
@@ -305,6 +313,7 @@ async function writeAndVerify(
   });
   const answers = new Map(z.object({ answers: z.array(VerifierAnswer) }).parse(verdict).answers.map((a) => [a.taskId, a]));
 
+  // The verifier must mark exactly the correct options: one more or one less rejects the question.
   return [...checked.values()].filter((q) => {
     const answer = answers.get(q.taskId);
     const key = q.options.flatMap((o, i) => (o.correct ? [i + 1] : []));

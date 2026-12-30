@@ -21,7 +21,7 @@ Open http://localhost:3000. The front desk key is printed in the log when the ap
 
 If port 3000 is taken, use another one: `PORT=3001 npm start`, or change `PORT` in `.env`.
 
-**LLM key (optional).** Put a free [Groq](https://console.groq.com/keys) key in `LLM_API_KEY`. Without one, the app works the same with questions built by code. `npm run check:llm` prints a sample quiz for each building, with what was rejected and why, and saves nothing. I tested it with Groq's `gpt-oss-120b` writing and `gpt-oss-20b` verifying. My free account allows 8,000 tokens per minute for each model and a quiz used 3,000 to 4,500 on the writing one, so creating several quizzes in the same minute is slower and can bring in more code-built questions.
+**LLM key (optional).** Put a free [Groq](https://console.groq.com/keys) key in `LLM_API_KEY`, inside `.env`, and restart the app. Without one, the app works the same with questions built by code. `npm run check:llm` prints a sample quiz for each building, with what was rejected and why, and saves nothing. I tested it with Groq's `gpt-oss-120b` writing and `gpt-oss-20b` verifying. My free account allows 8,000 tokens per minute for each model and a quiz used 3,000 to 4,500 on the writing one, so creating several quizzes in the same minute is slower and can bring in more code-built questions.
 
 **House rules.** `HOUSE_RULES_URLS` is a list of `id=url` pairs. A raw GitHub file, a raw Gist and a normal Gist link all work, and a new building needs no code change. To use the copies in `./rules` instead, run `npm run rules` in another terminal and switch to the commented line in `.env`.
 
@@ -60,9 +60,12 @@ curl "localhost:3000/api/desk/most-missed?buildingId=harbor-lofts" -H "authoriza
 | `src/plan.ts` | Chooses which rules to ask |
 | `src/generate.ts` | LLM writes, code checks, second LLM verifies |
 | `src/fallback.ts` | Builds questions without an LLM |
+| `src/llm.ts` | Calls the LLM, with its timeout and rate-limit wait |
 | `src/scoring.ts` | Scores, weights and final score |
 | `src/db.ts` | Tables, and the triggers that make them immutable |
 | `src/service.ts` | Creating, answering and retaking a quiz, and the front desk views |
+| `src/app.ts` | HTTP routes and the front desk key |
+| `public/` | The guest page and the front desk page |
 
 ## ASSUMPTIONS
 

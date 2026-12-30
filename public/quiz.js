@@ -64,6 +64,7 @@ function showQuestion(quiz, index) {
     form);
 }
 
+/** Result page: the score, the rule behind each mistake and, after a failed quiz, the optional retake. */
 function showResult({ result }) {
   const error = el("p", { className: "error" });
   error.setAttribute("role", "alert");

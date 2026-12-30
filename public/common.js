@@ -5,6 +5,7 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** Calls the server. Throws an error with a message that can be shown as it is, and the HTTP status. */
 export async function api(method, url, body, headers = {}) {
   let res;
   try {

@@ -31,6 +31,7 @@ const now = () => new Date().toISOString();
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const ids = (json: string) => JSON.parse(json) as string[];
 
+/** Everything the app can do with quizzes. The routes in app.ts only call these functions. */
 export function createService(db: Db, config: Config, llm: Llm | null, log: Logger) {
   function rulesUrl(buildingId: string): string {
     const url = config.buildings.get(buildingId);
@@ -38,7 +39,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
     return url;
   }
 
-  // ---------- House rules ----------
+  // House rules
 
   /** Reads the page once per quiz. An unchanged page reuses its stored copy, and so does a page that is down. */
   async function currentRules(buildingId: string): Promise<{ snapshotId: number; doc: RulesDoc }> {
@@ -68,7 +69,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
     }
   }
 
-  // ---------- Creating attempts ----------
+  // Creating attempts
 
   /** How often each section and rule was asked in this building. Counts every quiz created, answered or not. */
   function timesAsked(buildingId: string) {
@@ -96,6 +97,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
          WHERE t.building_id = ? AND t.guest_ref = ?`,
       )
       .all(buildingId, guestRef) as { key: string; text: string; missed: number }[];
+    // A rule missed once and answered right later counts as known.
     const known = new Set(rows.filter((r) => !r.missed).map((r) => r.key));
     const missed = new Map<string, string[]>();
     for (const r of rows) if (!known.has(r.key)) missed.set(r.key, [...(missed.get(r.key) ?? []), r.text]);
@@ -104,6 +106,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
 
   async function createAttempt(buildingId: string, guestRef: string, number: number): Promise<AttemptRow> {
     const { snapshotId, doc } = await currentRules(buildingId);
+    // This id is also the guest's link, so it must be impossible to guess. It seeds the quiz too.
     const id = randomBytes(16).toString("base64url");
     const { questions, report } = await generateQuiz({
       doc,
@@ -135,6 +138,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
     });
   }
 
+  /** Stores the question with the text of its rules, so results stay readable when the page changes. */
   function saveQuestion(attemptId: string, q: GeneratedQuestion, position: number) {
     const id = randomUUID();
     const options: Option[] = q.options.map((o, i) => ({ id: OPTION_IDS[i]!, text: o.text }));
@@ -156,7 +160,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
     }
   }
 
-  // ---------- Reading attempts ----------
+  // Reading attempts
 
   const latestAttempt = (buildingId: string, guestRef: string) =>
     db
@@ -189,11 +193,12 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
     const missed = missedRules(own.map((r) => r.key), optionRules, correct, selected);
     const behindWrong = selected.filter((id) => !correct.includes(id)).flatMap((id) => optionRules[id] ?? []);
     const found = new Map([...own.filter((r) => missed.has(r.key)), ...behindWrong].map((r) => [r.key, r]));
+    // With no known rule behind the mistake, show the ones the question was about.
     const rules = found.size > 0 ? [...found.values()] : own;
     return rules.map(({ section, text }) => ({ section, text }));
   }
 
-  /** The texts of the options with these ids. */
+  /** Turns a stored list of option ids into the texts the guest saw. */
   function labels(q: QuestionRow, optionIds: string): string[] {
     const options = JSON.parse(q.options) as Option[];
     return ids(optionIds).map((id) => options.find((o) => o.id === id)!.text);
@@ -235,8 +240,9 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
     };
   }
 
-  // ---------- Guest ----------
+  // Guest
 
+  /** Saves one answer with its score, and closes the quiz when it was the last one. */
   function answer(attemptId: string, questionId: string, selected: string[]) {
     return transaction(db, () => {
       const attempt = attemptRow(attemptId);
@@ -277,6 +283,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
     });
   }
 
+  /** Starts another try after a failed quiz, as a new attempt. */
   async function retake(attemptId: string) {
     const attempt = attemptRow(attemptId);
     const latest = latestAttempt(attempt.building_id, attempt.guest_ref)!;
@@ -287,7 +294,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
     return guestView(await createAttempt(attempt.building_id, attempt.guest_ref, attempt.number + 1));
   }
 
-  // ---------- Front desk ----------
+  // Front desk
 
   /** Creates the guest's quiz. For a guest who already has one, returns their latest. */
   async function createQuiz(buildingId: string, guestRef: string) {

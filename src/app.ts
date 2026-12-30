@@ -26,7 +26,7 @@ export const hideQuizCode = (url: string) => url.replace(/(\/quiz\/[^/?]{4})[^/?
 const logRequest = (req: { method: string; url: string; ip: string }) =>
   ({ method: req.method, url: hideQuizCode(req.url), remoteAddress: req.ip });
 
-/** Pass `llm` only in tests. Otherwise it is built from the configuration. */
+/** Routes, error messages and logs. Pass `llm` only in tests. Otherwise it is built from the configuration. */
 export function buildApp(config: Config, options: { llm?: Llm | null; logger?: boolean } = {}) {
   const app = Fastify({
     logger: options.logger === false ? false : { serializers: { req: logRequest } },
@@ -56,7 +56,7 @@ export function buildApp(config: Config, options: { llm?: Llm | null; logger?: b
     return reply.code(500).send({ error: { code: "INTERNAL", message: "Something went wrong. Try again." } });
   });
 
-  // ---------- Pages ----------
+  // Pages
 
   app.register(fastifyStatic, { root: fileURLToPath(new URL("../public", import.meta.url)) });
   app.get("/", async (_req, reply) => reply.redirect("/desk"));
@@ -64,7 +64,7 @@ export function buildApp(config: Config, options: { llm?: Llm | null; logger?: b
   app.get("/quiz/:id", async (_req, reply) => reply.sendFile("quiz.html"));
   app.get("/health", async () => ({ ok: true, llm: llm ? "configured" : "not configured" }));
 
-  // ---------- Guest: whoever has the link ----------
+  // Guest: whoever has the link
 
   app.get<{ Params: { id: string } }>("/api/quiz/:id", async (req) => service.getQuiz(req.params.id));
   app.put<{ Params: { id: string; questionId: string } }>("/api/quiz/:id/answers/:questionId", async (req) =>
@@ -72,13 +72,14 @@ export function buildApp(config: Config, options: { llm?: Llm | null; logger?: b
   );
   app.post<{ Params: { id: string } }>("/api/quiz/:id/retake", async (req) => service.retake(req.params.id));
 
-  // ---------- Front desk: needs the key ----------
+  // Front desk: needs the key
 
   let opsKey = config.opsApiKey;
   if (!opsKey) {
     opsKey = randomBytes(9).toString("base64url");
     app.log.warn(`OPS_API_KEY is empty. Front desk key until the app restarts: ${opsKey}`);
   }
+  // Compared as hashes: timingSafeEqual needs equal lengths, and it does not reveal how much of the key was right.
   const expected = Buffer.from(sha(`Bearer ${opsKey}`));
   app.register(
     async (ops) => {

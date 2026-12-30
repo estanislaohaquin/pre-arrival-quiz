@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { rawUrl } from "./rules.js";
 
+/** Every setting the app reads. `.env.example` explains each one. */
 const Env = z.object({
   HOUSE_RULES_URLS: z.string().min(1, "set at least one id=url pair"),
   LLM_BASE_URL: z.url().default("https://api.groq.com/openai/v1"),
@@ -51,13 +52,14 @@ function parseBuildings(raw: string): Map<string, string> {
     if (eq < 1 || !/^[a-z0-9-]+$/.test(id) || !/^https?:\/\//.test(url) || !URL.canParse(url)) {
       throw new Error(`HOUSE_RULES_URLS: "${pair}" is not a valid id=url pair`);
     }
-    // Checks the link now, so a wrong Gist link stops the app at startup and not on the first guest.
+    // Done at startup, so a wrong Gist link stops the app now and not on the first guest.
     buildings.set(id, rawUrl(url));
   }
   if (buildings.size === 0) throw new Error("HOUSE_RULES_URLS: no buildings configured");
   return buildings;
 }
 
+/** Reads the settings once, at startup. A wrong one stops the app with a message that names it. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = Env.safeParse(env);
   if (!parsed.success) throw new Error(`Invalid configuration\n${z.prettifyError(parsed.error)}`);
