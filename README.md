@@ -78,7 +78,7 @@ curl "localhost:3000/api/desk/most-missed?buildingId=harbor-lofts" -H "authoriza
 2. Code checks the shape, four different options, the number of correct ones, a word-for-word quote from the rule behind each correct one, that every number in a correct option appears in that section, and that the correct one is not much longer than the rest.
 3. A second model answers the question from the rules without seeing the answer key. If it disagrees, the question is dropped.
 
-One call has 20 seconds, and all the calls of one quiz have 45. If the API answers that the rate limit was reached and says how long to wait, the app waits once, as long as it fits in those 45 seconds. After that, the code-built questions fill the gaps. These checks reduce bad questions but cannot rule them out: both models can misread a rule in the same way. It happened in a test with Groq. Pine Court's rule says "Towels are in the unit; pool towels are not provided", and a question gave as correct "You must bring your own towel; pool towels are not provided". The model added the first half, the quote was real, and the verifier agreed. I then told both models to stick to what the text states, which makes this less likely but does not prevent it. That is why a person approving questions is on the [NOT BUILT](#not-built) list.
+One call has 20 seconds, and all the calls of one quiz have 45. If the API answers that the rate limit was reached and says how long to wait, the app waits once, as long as it fits in those 45 seconds. After that, the code-built questions fill the gaps. These checks reduce bad questions but cannot rule them out: both models can misread a rule in the same way. It happened in a test with Groq. Pine Court's rule says "Towels are in the unit; pool towels are not provided", and a question gave as correct "You must bring your own towel; pool towels are not provided". The model added the first half, the quote was real, and the verifier agreed. I then told both models to stick to what the text states, which makes this less likely but does not prevent it. The next step is to measure it, see [NOT BUILT](#not-built).
 
 ### Scoring
 
@@ -105,7 +105,7 @@ Left out on purpose, in the order I would build them:
 
 1. **Real access control:** links that expire, and a user for each front desk employee.
 2. **The connection to the reservation system.** In production, it would call `POST /api/desk/quizzes` for each new booking and send the link by email or SMS, with nobody involved. In this proof of concept, the front desk page takes its place: a person types the reservation number and copies the link.
-3. **A person approving questions** before guests see them, at least when a page changes.
+3. **Measuring what the checks miss.** A set of known bad questions, like the towel one above, run automatically on every prompt or model change to count how many the verifier lets through. With that number, a stronger verifier that checks each statement of an option separately. A person would only look at the questions it is unsure about, not approve every one.
 4. **LLM observability** (Langfuse or similar). Each call's model, time, tokens and error are stored in `llm_calls`, and rejected questions in `attempts.generation_report`, but there is no screen for them.
 5. **Asking everyone's most missed rules more often.** It conflicts with asking the least asked, so it needs a decision on how to mix them.
 6. **Other languages.** Splitting sentences and building questions by code assume English, 12-hour times and dollars.
