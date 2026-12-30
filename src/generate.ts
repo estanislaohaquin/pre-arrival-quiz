@@ -56,7 +56,9 @@ const WRITER_SCHEMA = obj({
 
 const WRITER_PROMPT = `You write a short quiz that checks whether a guest understood a building's house rules.
 You get a list of tasks. Write exactly one question for each task, about that task's "rules" only.
-- Exactly 4 options, all different, short, and similar in length and style.
+- The reader is the guest. Ask only about what the guest needs to know or do, not about what residents or staff do.
+- Exactly 4 options, all different, of 12 words or fewer, and similar in length and style.
+- A correct option says the key fact in a few words. Never copy the whole rule into it: a correct option that is longer than the others gives itself away.
 - kind "single": exactly 1 correct option.
 - kind "multiple": exactly 2 correct options, one for each rule of the task. Never say or hint how many options are correct.
 - Every correct option must be stated by the rules. Do not add facts, and do not calculate new amounts.
@@ -123,6 +125,11 @@ export function checkQuestion(q: WrittenQuestion, task: Task, doc: RulesDoc): st
     if (/\b(two|2|three|3) (of the |of these |correct |right |true )?(options|answers|statements|rules|following)\b/i.test(q.text)) {
       return "the question says how many options are correct";
     }
+  }
+  const longest = (options: { text: string }[]) => Math.max(...options.map((o) => o.text.length));
+  const longestCorrect = longest(correct);
+  if (longestCorrect > 50 && longestCorrect > 1.5 * longest(q.options.filter((o) => !o.correct))) {
+    return "the correct option is much longer than the others, which gives it away";
   }
   const quoted = correct.map((o) => quotedRule(o.evidence, task));
   const notQuoted = correct[quoted.indexOf(null)];

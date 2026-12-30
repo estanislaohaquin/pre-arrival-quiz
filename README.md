@@ -75,7 +75,7 @@ curl "localhost:3000/api/desk/most-missed?buildingId=harbor-lofts" -H "authoriza
 ### How a question is checked
 
 1. Code chooses the rules. The LLM only writes the wording.
-2. Code checks the shape, four different options, the number of correct ones, a word-for-word quote from the rule behind each correct one, and that every number in a correct option appears in that section.
+2. Code checks the shape, four different options, the number of correct ones, a word-for-word quote from the rule behind each correct one, that every number in a correct option appears in that section, and that the correct one is not much longer than the rest.
 3. A second model answers the question from the rules without seeing the answer key. If it disagrees, the question is dropped.
 
 One call has 20 seconds, and all the calls of one quiz have 45. If the API answers that the rate limit was reached and says how long to wait, the app waits once, as long as it fits in those 45 seconds. After that, the code-built questions fill the gaps. These checks reduce bad questions but cannot rule them out: both models could misread a rule in the same way.

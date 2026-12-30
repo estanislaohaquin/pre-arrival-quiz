@@ -11,8 +11,9 @@ interface WriterTask { taskId: string; kind: "single" | "multiple"; rules: strin
 export interface Written { taskId: string; text: string; options: { text: string; correct: boolean; evidence: string }[] }
 
 export function goodQuestion(task: WriterTask): Written {
+  const longest = [...task.rules].sort((a, b) => b.length - a.length)[0];
   const truths = task.rules.map((text) => ({ text, correct: true, evidence: text }));
-  const lies = ["Ask a neighbour first", "Only on public holidays", "It is up to each guest"].map((text) => ({ text, correct: false, evidence: "" }));
+  const lies = ["Ask a neighbour first", "Only on public holidays", "It is up to each guest"].map((lie) => ({ text: `${lie}: ${longest}`, correct: false, evidence: "" }));
   return {
     taskId: task.taskId,
     text: `What applies here, according to rule ${task.taskId}${task.alreadyAsked.length ? ", asked again" : ""}?`,

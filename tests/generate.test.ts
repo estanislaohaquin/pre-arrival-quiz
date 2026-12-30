@@ -61,6 +61,7 @@ describe("with an LLM", () => {
     ["a value that is not in the rules", (q) => ({ ...q, options: q.options.map((o, i) => (i === 0 ? { ...o, text: "You pay $999" } : o)) }), /\$999/],
     ["an invented quote", (q) => ({ ...q, options: q.options.map((o) => ({ ...o, evidence: "Breakfast is included every day." })) }), /not a quote/],
     ["repeated options", (q) => ({ ...q, options: q.options.map((o, i) => (i > 1 ? { ...o, text: "Same" } : o)) }), /same/],
+    ["a correct option much longer than the others", (q) => ({ ...q, options: q.options.map((o, i) => (o.correct ? { ...o, text: "It is allowed, but only for guests who asked for it in advance" } : { ...o, text: `Never ${i}` })) }), /longer/],
     ["no correct option", (q) => ({ ...q, options: q.options.map((o) => ({ ...o, correct: false })) }), /correct option/],
     ["three options", (q) => ({ ...q, options: q.options.slice(1) }), /malformed/],
     ["a question with missing fields", (q) => ({ taskId: q.taskId }), /malformed/],
