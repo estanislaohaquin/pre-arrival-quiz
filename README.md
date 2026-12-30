@@ -98,7 +98,7 @@ One call has 20 seconds, and all the calls of one quiz have 45. If the API answe
 
 ### Access
 
-- **The guest's link is the access.** It has 128 random bits, so it cannot be guessed, but anyone who has it can open the quiz.
+- **The guest's link is the access.** It has 128 random bits, so it cannot be guessed, but anyone who has it can open the quiz. The logs only keep its first four characters.
 - **The front desk shares one key.**
 
 ## NOT BUILT

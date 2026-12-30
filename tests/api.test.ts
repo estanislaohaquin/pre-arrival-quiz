@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildApp } from "../src/app.js";
+import { buildApp, hideQuizCode } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { Llm } from "../src/llm.js";
 import { finalScore, weightAt } from "../src/scoring.js";
@@ -267,4 +267,10 @@ it("runs the whole flow with an LLM, and also when the LLM is down", async () =>
   const down = start(async () => { throw new Error("timeout"); });
   expect((await down.play(await down.create())).result.passed).toBe(true);
   expect(down.db.prepare("SELECT DISTINCT source FROM questions").all()).toEqual([{ source: "fallback" }]);
+});
+
+it("does not write the guest's full link to the logs", () => {
+  expect(hideQuizCode("/quiz/didRa74usP0uNiu-vvRHMw")).toBe("/quiz/didR...");
+  expect(hideQuizCode("/api/quiz/didRa74usP0uNiu-vvRHMw/answers/123")).toBe("/api/quiz/didR.../answers/123");
+  expect(hideQuizCode("/api/desk/guests?buildingId=harbor-lofts")).toBe("/api/desk/guests?buildingId=harbor-lofts");
 });

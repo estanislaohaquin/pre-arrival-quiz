@@ -20,9 +20,17 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   throw new AppError(400, "INVALID_REQUEST", `${issue.path.join(".") || "request"}: ${issue.message}`);
 }
 
+/** The link is the guest's only protection, so logs keep just enough of it to follow one guest's requests. */
+export const hideQuizCode = (url: string) => url.replace(/(\/quiz\/[^/?]{4})[^/?]+/, "$1...");
+
 /** Pass `llm` only in tests. Otherwise it is built from the configuration. */
 export function buildApp(config: Config, options: { llm?: Llm | null; logger?: boolean } = {}) {
-  const app = Fastify({ logger: options.logger ?? true, bodyLimit: 10_000 });
+  const app = Fastify({
+    logger: (options.logger ?? true) && {
+      serializers: { req: (req) => ({ method: req.method, url: hideQuizCode(req.url), remoteAddress: req.ip }) },
+    },
+    bodyLimit: 10_000,
+  });
   const db = openDb(config.dbPath);
   app.addHook("onClose", async () => db.close());
 

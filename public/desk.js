@@ -9,6 +9,9 @@ const table = (headers, rows) =>
     el("thead", {}, el("tr", {}, ...headers.map(([text, className = ""]) => el("th", { scope: "col", className }, text)))),
     el("tbody", {}, ...rows));
 
+/** "harbor-lofts" → "Harbor Lofts" */
+const buildingName = (id) => id.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+
 const STATUS_CLASS = { ready: "ready", "needs review": "review" };
 
 function attemptDetails(attempt) {
@@ -70,7 +73,7 @@ async function attempt(action) {
 
 const open = () => attempt(async () => {
   const buildings = await call("GET", "/buildings");
-  $("building").replaceChildren(...buildings.map((id) => el("option", { value: id }, id)));
+  $("building").replaceChildren(...buildings.map((id) => el("option", { value: id }, buildingName(id))));
   $("login").hidden = true;
   $("desk").hidden = false;
   await refresh();
