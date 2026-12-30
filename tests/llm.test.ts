@@ -15,8 +15,8 @@ async function setup(handler: RequestListener, timeoutMs = 1000) {
     { baseUrl, apiKey: "k", model: "writer", verifierModel: "checker", jsonMode: "json_schema", reasoningEffort: "", timeoutMs, budgetMs: 5000 },
     (c) => calls.push(c),
   );
-  const ask = (deadline = AbortSignal.timeout(5000)) =>
-    llm({ purpose: "verify", system: "s", user: "u", schemaName: "x", schema: {}, deadline });
+  const ask = (budgetMs = 10_000) =>
+    llm({ purpose: "verify", system: "s", user: "u", schemaName: "x", schema: {}, maxTokens: 100, deadline: Date.now() + budgetMs });
   return { ask, calls };
 }
 const reply = (content: string): RequestListener => (_req, res) =>
@@ -36,7 +36,7 @@ it("gives up on a server that never answers", async () => {
 
 it("stops when the time for the whole quiz is over", async () => {
   const { ask } = await setup(() => {}, 5000);
-  await expect(ask(AbortSignal.timeout(100))).rejects.toThrow("timeout");
+  await expect(ask(100)).rejects.toThrow("timeout");
 });
 
 it("fails cleanly on an HTTP error, bad JSON or an empty reply", async () => {
@@ -45,4 +45,28 @@ it("fails cleanly on an HTTP error, bad JSON or an empty reply", async () => {
   await expect((await setup(reply("not json"))).ask()).rejects.toThrow();
   server!.close();
   await expect((await setup(reply(""))).ask()).rejects.toThrow(/no content/);
+});
+
+/** Refuses the first call and accepts the next ones. */
+function limitedOnce(retryAfter: string) {
+  let calls = 0;
+  const handler: RequestListener = (req, res) =>
+    ++calls === 1 ? void res.writeHead(429, { "retry-after": retryAfter }).end("rate limit") : reply('{"a":1}')(req, res);
+  return { handler, count: () => calls };
+}
+
+it("waits as long as the API asks when it hits a rate limit, then tries again", async () => {
+  const limited = limitedOnce("0.1");
+  const { ask } = await setup(limited.handler);
+  const start = Date.now();
+  expect(await ask()).toEqual({ a: 1 });
+  expect(limited.count()).toBe(2);
+  expect(Date.now() - start).toBeGreaterThanOrEqual(100);
+});
+
+it("does not wait when the time left is not enough", async () => {
+  const limited = limitedOnce("30");
+  const { ask } = await setup(limited.handler);
+  await expect(ask()).rejects.toThrow(/429/);
+  expect(limited.count()).toBe(1);
 });

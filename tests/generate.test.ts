@@ -88,6 +88,19 @@ describe("with an LLM", () => {
     expect(report.rejections.map((r) => r.reason)).toEqual([expect.stringMatching(reason)]);
   });
 
+  it("accepts a quote with the special hyphens and spaces some models write", async () => {
+    const special = (text: string) => text.replaceAll("-", "\u2011").replaceAll(" ", "\u202f");
+    const { llm } = fakeLlm({
+      write: (t) => {
+        const q = goodQuestion(t);
+        return { ...q, options: q.options.map((o) => ({ ...o, evidence: special(o.evidence) })) };
+      },
+    });
+    for (const id of BUILDINGS) {
+      for (const seed of ["1", "2", "3", "4", "5"]) expect((await run(llm, id, seed)).report.rejections).toEqual([]);
+    }
+  });
+
   it("replaces a question the verifier keeps answering differently", async () => {
     const { llm } = fakeLlm({
       verify: (correct, taskId) => ({ taskId, correctOptions: taskId === "t2" ? [(correct[0]! % 4) + 1] : correct, answerable: true }),

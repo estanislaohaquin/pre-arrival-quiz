@@ -19,7 +19,7 @@ npm start
 
 Open http://localhost:3000. The front desk key is printed in the log when the app starts, or set your own in `OPS_API_KEY`. Create a quiz with any reservation number, then open its link as the guest.
 
-**LLM key (optional).** Put a free [Groq](https://console.groq.com/keys) key in `LLM_API_KEY`. Without one, the app works the same with questions built by code. `npm run check:llm` prints a sample quiz for each building, with what was rejected and why, and saves nothing.
+**LLM key (optional).** Put a free [Groq](https://console.groq.com/keys) key in `LLM_API_KEY`. Without one, the app works the same with questions built by code. `npm run check:llm` prints a sample quiz for each building, with what was rejected and why, and saves nothing. I tested it with Groq's `gpt-oss-120b` writing and `gpt-oss-20b` verifying. My free account allows 8,000 tokens per minute for each model and a quiz used 3,000 to 4,500 on the writing one, so creating several quizzes in the same minute is slower and can bring in more code-built questions.
 
 **House rules.** `HOUSE_RULES_URLS` is a list of `id=url` pairs. A raw GitHub file, a raw Gist and a normal Gist link all work, and a new building needs no code change. To use the copies in `./rules` instead, run `npm run rules` in another terminal and switch to the commented line in `.env`.
 
@@ -78,7 +78,7 @@ curl "localhost:3000/api/desk/most-missed?buildingId=harbor-lofts" -H "authoriza
 2. Code checks the shape, four different options, the number of correct ones, a word-for-word quote from the rule behind each correct one, and that every number in a correct option appears in that section.
 3. A second model answers the question from the rules without seeing the answer key. If it disagrees, the question is dropped.
 
-One call has 20 seconds, and all the calls of one quiz have 45. After that, the code-built questions fill the gaps. These checks reduce bad questions but cannot rule them out: both models could misread a rule in the same way.
+One call has 20 seconds, and all the calls of one quiz have 45. If the API answers that the rate limit was reached and says how long to wait, the app waits once, as long as it fits in those 45 seconds. After that, the code-built questions fill the gaps. These checks reduce bad questions but cannot rule them out: both models could misread a rule in the same way.
 
 ### Scoring
 

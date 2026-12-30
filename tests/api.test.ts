@@ -26,6 +26,7 @@ function start(llm: Llm | null = null) {
   const config = loadConfig({
     HOUSE_RULES_URLS: BUILDINGS.map((id) => `${id}=https://rules.test/${id}.md`).join(","),
     OPS_API_KEY: KEY,
+    LLM_API_KEY: "unused, tests pass their own LLM",
     DB_PATH: ":memory:",
   });
   const { app, db } = buildApp(config, { llm, logger: false });
