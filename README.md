@@ -133,4 +133,4 @@ I used Claude (Claude Code) for planning, code, tests and this README.
 
 ## TIME SPENT
 
-TODO: hours
+5 hours.
