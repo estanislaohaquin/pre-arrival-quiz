@@ -23,23 +23,19 @@ function render(quiz) {
 
 function showQuestion(quiz, index) {
   const q = quiz.questions[index];
-  const single = q.choose === 1;
   const send = el("button", { type: "submit", disabled: true }, "Save answer");
   const error = el("p", { className: "error" });
   error.setAttribute("role", "alert");
-  const inputs = q.options.map((o) => el("input", { type: single ? "radio" : "checkbox", name: "option", value: o.id }));
+  const inputs = q.options.map((o) => el("input", { type: q.multiple ? "checkbox" : "radio", name: "option", value: o.id }));
   const chosen = () => inputs.filter((i) => i.checked).map((i) => i.value);
   const update = () => {
-    const full = chosen().length === q.choose;
-    send.disabled = !full;
-    // With enough options chosen, the rest are locked until one is cleared.
-    if (!single) inputs.forEach((i) => (i.disabled = full && !i.checked));
+    send.disabled = chosen().length === 0;
   };
 
   const form = el("form", { className: "card" },
     el("fieldset", {},
       el("legend", {}, q.text),
-      el("p", { className: "soft" }, single ? "Choose one answer." : `Choose ${q.choose} answers.`),
+      el("p", { className: "soft" }, q.multiple ? "Select all that apply. Wrong choices take points away." : "Choose one answer."),
       ...q.options.map((o, i) => el("label", { className: "option" }, inputs[i], el("span", {}, o.text)))),
     el("p", { className: "soft small", style: "margin-top:16px" }, "You cannot change an answer after you save it."),
     error,

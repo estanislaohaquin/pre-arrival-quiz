@@ -5,7 +5,7 @@ import { generateQuiz, MIN_QUESTIONS, type GeneratedQuestion } from "./generate.
 import type { Llm } from "./llm.js";
 import { seeded } from "./random.js";
 import { fetchRules, parseRules, sha, type RulesDoc } from "./rules.js";
-import { finalScore, MAX_SCORE, scoreAnswer, weightAt } from "./scoring.js";
+import { finalScore, MAX_SCORE, missedRules, scoreAnswer, weightAt } from "./scoring.js";
 
 /** An error that is safe to show to whoever made the request. */
 export class AppError extends Error {
@@ -19,11 +19,11 @@ interface AttemptRow {
   created_at: string; completed_at: string | null; final_score: number | null; passed: number | null;
 }
 interface QuestionRow {
-  id: string; position: number; weight: number; text: string; options: string; correct: string;
+  id: string; position: number; weight: number; text: string; options: string; correct: string; option_rules: string;
   selected: string | null; score: number | null;
 }
 interface Option { id: string; text: string }
-interface RuleRow { section: string; text: string }
+interface RuleRow { key: string; section: string; text: string }
 interface Logger { warn(obj: object, msg: string): void }
 
 const OPTION_IDS = ["a", "b", "c", "d"] as const;
@@ -91,13 +91,12 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
   function guestHistory(buildingId: string, guestRef: string) {
     const rows = db
       .prepare(
-        `SELECT r.rule_key AS key, q.text, a.score FROM attempts t
-         JOIN questions q ON q.attempt_id = t.id JOIN answers a ON a.question_id = q.id
-         JOIN question_rules r ON r.question_id = q.id
+        `SELECT r.rule_key AS key, q.text, r.missed FROM attempts t
+         JOIN questions q ON q.attempt_id = t.id JOIN rule_results r ON r.question_id = q.id
          WHERE t.building_id = ? AND t.guest_ref = ?`,
       )
-      .all(buildingId, guestRef) as { key: string; text: string; score: number }[];
-    const known = new Set(rows.filter((r) => r.score === MAX_SCORE).map((r) => r.key));
+      .all(buildingId, guestRef) as { key: string; text: string; missed: number }[];
+    const known = new Set(rows.filter((r) => !r.missed).map((r) => r.key));
     const missed = new Map<string, string[]>();
     for (const r of rows) if (!known.has(r.key)) missed.set(r.key, [...(missed.get(r.key) ?? []), r.text]);
     return { known, missed };
@@ -140,9 +139,17 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
     const id = randomUUID();
     const options: Option[] = q.options.map((o, i) => ({ id: OPTION_IDS[i]!, text: o.text }));
     const correct = options.filter((_, i) => q.options[i]!.correct).map((o) => o.id);
+    const optionRules: Record<string, RuleRow> = {};
+    q.options.forEach(({ rule }, i) => {
+      if (rule) optionRules[OPTION_IDS[i]!] = { key: rule.key, section: rule.section, text: rule.text };
+    });
     db.prepare(
-      "INSERT INTO questions (id, attempt_id, position, weight, text, options, correct, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(id, attemptId, position, weightAt(position), q.text, JSON.stringify(options), JSON.stringify(correct), q.source);
+      `INSERT INTO questions (id, attempt_id, position, weight, text, options, correct, option_rules, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id, attemptId, position, weightAt(position), q.text,
+      JSON.stringify(options), JSON.stringify(correct), JSON.stringify(optionRules), q.source,
+    );
     for (const r of q.rules) {
       db.prepare("INSERT INTO question_rules (question_id, rule_key, section, text) VALUES (?, ?, ?, ?)")
         .run(id, r.key, r.section, r.text);
@@ -171,7 +178,20 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
       .all(attemptId) as unknown as QuestionRow[];
 
   const rulesOf = (questionId: string) =>
-    db.prepare("SELECT section, text FROM question_rules WHERE question_id = ?").all(questionId) as unknown as RuleRow[];
+    db.prepare("SELECT rule_key AS key, section, text FROM question_rules WHERE question_id = ?").all(questionId) as unknown as RuleRow[];
+
+  /** The rules that explain a mistake: the ones missed, and the ones behind each wrong option selected. */
+  function rulesToExplain(q: QuestionRow) {
+    const own = rulesOf(q.id);
+    const optionRules = JSON.parse(q.option_rules) as Record<string, RuleRow>;
+    const correct = ids(q.correct);
+    const selected = ids(q.selected!);
+    const missed = missedRules(own.map((r) => r.key), optionRules, correct, selected);
+    const behindWrong = selected.filter((id) => !correct.includes(id)).flatMap((id) => optionRules[id] ?? []);
+    const found = new Map([...own.filter((r) => missed.has(r.key)), ...behindWrong].map((r) => [r.key, r]));
+    const rules = found.size > 0 ? [...found.values()] : own;
+    return rules.map(({ section, text }) => ({ section, text }));
+  }
 
   /** What the guest may see. Scores and rules only appear once every question is answered. */
   function guestView(attempt: AttemptRow) {
@@ -186,7 +206,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
         id: q.id,
         text: q.text,
         options: JSON.parse(q.options) as Option[],
-        choose: ids(q.correct).length,
+        multiple: ids(q.correct).length > 1,
         selected: q.selected === null ? null : ids(q.selected),
       })),
       result: done
@@ -197,7 +217,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
             canRetake: attempt.passed === 0,
             missed: questions
               .filter((q) => q.score! < MAX_SCORE)
-              .map((q) => ({ question: q.text, score: round2(q.score!), rules: rulesOf(q.id) })),
+              .map((q) => ({ question: q.text, score: round2(q.score!), rules: rulesToExplain(q) })),
           }
         : null,
     };
@@ -217,7 +237,8 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
       if (picked.length === 0 || picked.some((id) => !(OPTION_IDS as readonly string[]).includes(id))) {
         throw new AppError(400, "INVALID_SELECTION", "Choose from the options of the question.");
       }
-      if (picked.length > correct.length) throw new AppError(400, "TOO_MANY_SELECTED", `Choose ${correct.length} at most.`);
+      // Only a single-answer question has a limit. On the others, a wrong option costs points instead.
+      if (correct.length === 1 && picked.length > 1) throw new AppError(400, "TOO_MANY_SELECTED", "Choose one answer.");
       if (question.selected !== null) {
         // The same answer again is a network retry. A different one would rewrite history.
         if (question.selected === JSON.stringify(picked)) return guestView(attempt);
@@ -227,6 +248,12 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
       question.score = scoreAnswer(correct, picked);
       db.prepare("INSERT INTO answers (question_id, selected, score, answered_at) VALUES (?, ?, ?, ?)")
         .run(questionId, JSON.stringify(picked), question.score, now());
+      const ruleKeys = rulesOf(questionId).map((r) => r.key);
+      const missed = missedRules(ruleKeys, JSON.parse(question.option_rules), correct, picked);
+      for (const key of ruleKeys) {
+        db.prepare("INSERT INTO rule_results (question_id, rule_key, missed) VALUES (?, ?, ?)")
+          .run(questionId, key, missed.has(key) ? 1 : 0);
+      }
 
       // The last answer closes the attempt, in the same transaction.
       if (questions.every((q) => q.score !== null)) {
@@ -282,7 +309,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
           question: q.text,
           guestAnswered: labels(q, q.selected!),
           correctAnswers: labels(q, q.correct),
-          rules: rulesOf(q.id),
+          rules: rulesToExplain(q),
           weightedPointsLost: round2((MAX_SCORE - q.score!) * q.weight),
         }))
         .sort((a, b) => b.weightedPointsLost - a.weightedPointsLost),
@@ -306,15 +333,16 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
   /**
    * How often each rule was missed. Only first attempts count: a retake comes after the guest read the
    * rule, and it asks about missed rules on purpose, so it would distort the percentage.
-   * A half-right multiple-answer question counts as missed for each of its rules.
+   * On a question about two rules, each one is counted on its own.
    */
   function mostMissedRules(buildingId: string) {
     rulesUrl(buildingId);
     const rows = db
       .prepare(
-        `SELECT r.section, r.text AS rule, COUNT(*) AS asked, SUM(a.score < ${MAX_SCORE}) AS missed
-         FROM answers a JOIN questions q ON q.id = a.question_id
-         JOIN attempts t ON t.id = q.attempt_id JOIN question_rules r ON r.question_id = q.id
+        `SELECT r.section, r.text AS rule, COUNT(*) AS asked, SUM(res.missed) AS missed
+         FROM rule_results res JOIN questions q ON q.id = res.question_id
+         JOIN attempts t ON t.id = q.attempt_id
+         JOIN question_rules r ON r.question_id = q.id AND r.rule_key = res.rule_key
          WHERE t.building_id = ? AND t.number = 1
          GROUP BY r.rule_key`,
       )

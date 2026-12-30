@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finalScore, scoreAnswer, weightAt } from "../src/scoring.js";
+import { finalScore, missedRules, scoreAnswer, weightAt } from "../src/scoring.js";
 
 describe("scoreAnswer", () => {
   it("gives 4 or 0 on a single-answer question", () => {
@@ -9,19 +9,42 @@ describe("scoreAnswer", () => {
 
   it("is proportional to the correct options selected on a multiple-answer question", () => {
     expect(scoreAnswer(["a", "c"], ["a", "c"])).toBe(4);
-    expect(scoreAnswer(["a", "c"], ["a", "b"])).toBe(2);
     expect(scoreAnswer(["a", "c"], ["a"])).toBe(2);
+    expect(scoreAnswer(["a", "c"], ["b"])).toBe(0);
+  });
+
+  it("takes away the same for a wrong option as it gives for a correct one, never below 0", () => {
+    expect(scoreAnswer(["a", "c"], ["a", "b", "c"])).toBe(2);
+    expect(scoreAnswer(["a", "c"], ["a", "b"])).toBe(0);
     expect(scoreAnswer(["a", "c"], ["b", "d"])).toBe(0);
-    expect(scoreAnswer(["a", "b", "c"], ["a", "d", "c"])).toBeCloseTo(8 / 3);
+  });
+
+  it("gives nothing for selecting everything", () => {
+    expect(scoreAnswer(["a", "c"], ["a", "b", "c", "d"])).toBe(0);
   });
 
   it("ignores order and does not count the same option twice", () => {
     expect(scoreAnswer(["a", "c"], ["c", "a"])).toBe(4);
     expect(scoreAnswer(["a", "c"], ["a", "a"])).toBe(2);
   });
+});
 
-  it("does not let a guest tick every box", () => {
-    expect(() => scoreAnswer(["a", "c"], ["a", "b", "c", "d"])).toThrow();
+describe("missedRules", () => {
+  const about = { a: { key: "R1" }, b: { key: "R1" }, c: { key: "R2" } };
+  const missed = (selected: string[]) => [...missedRules(["R1", "R2"], about, ["a", "c"], selected)];
+
+  it("counts each rule of a question on its own", () => {
+    expect(missed(["a", "c"])).toEqual([]);
+    expect(missed(["a"])).toEqual(["R2"]);
+    expect(missed(["c"])).toEqual(["R1"]);
+  });
+
+  it("counts a wrong option against its rule, even when the correct one was also selected", () => {
+    expect(missed(["a", "b", "c"])).toEqual(["R1"]);
+  });
+
+  it("blames no rule for a wrong option about something else", () => {
+    expect(missed(["a", "c", "d"])).toEqual([]);
   });
 });
 

@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS rules_snapshots (
   building_id TEXT NOT NULL,
   hash TEXT NOT NULL,
   source_url TEXT NOT NULL,
-  markdown TEXT NOT NULL,
+  markdown TEXT NOT NULL,             -- the full page, exactly as it was read
   first_seen_at TEXT NOT NULL,
   UNIQUE (building_id, hash)
 );
@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS questions (
   text TEXT NOT NULL,
   options TEXT NOT NULL,              -- JSON: [{id, text}]
   correct TEXT NOT NULL,              -- JSON: [option id]
+  option_rules TEXT NOT NULL,         -- JSON: {option id: the rule that makes it true or false}
   source TEXT NOT NULL CHECK (source IN ('llm', 'fallback')),
   UNIQUE (attempt_id, position)
 );
@@ -61,6 +62,14 @@ CREATE TABLE IF NOT EXISTS answers (
   answered_at TEXT NOT NULL
 );
 
+-- What each answer says about each rule of its question. The most missed rules are counted from here.
+CREATE TABLE IF NOT EXISTS rule_results (
+  question_id TEXT NOT NULL REFERENCES answers(question_id),
+  rule_key TEXT NOT NULL,
+  missed INTEGER NOT NULL,
+  PRIMARY KEY (question_id, rule_key)
+);
+
 CREATE TABLE IF NOT EXISTS llm_calls (
   id INTEGER PRIMARY KEY,
   purpose TEXT NOT NULL,
@@ -73,7 +82,7 @@ CREATE TABLE IF NOT EXISTS llm_calls (
 );
 
 -- The database itself refuses to rewrite history, even if the code has a bug.
-${["rules_snapshots", "questions", "question_rules", "answers"]
+${["rules_snapshots", "questions", "question_rules", "answers", "rule_results"]
   .flatMap((table) =>
     ["UPDATE", "DELETE"].map(
       (op) => `CREATE TRIGGER IF NOT EXISTS ${table}_no_${op.toLowerCase()} BEFORE ${op} ON ${table}
@@ -87,13 +96,23 @@ CREATE TRIGGER IF NOT EXISTS attempts_no_delete BEFORE DELETE ON attempts
 BEGIN SELECT RAISE(ABORT, 'attempts cannot be deleted'); END;
 `;
 
+/** Raise this when the tables change. */
+const SCHEMA_VERSION = 2;
+
 export type Db = DatabaseSync;
 
 export function openDb(path: string): Db {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;");
+  const { tables } = db.prepare("SELECT COUNT(*) AS tables FROM sqlite_master").get() as { tables: number };
+  const { user_version: version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
+  if (tables > 0 && version !== SCHEMA_VERSION) {
+    db.close();
+    throw new Error(`${path} was created by another version of the app. Move it away, or set another DB_PATH.`);
+  }
   db.exec(SCHEMA);
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   return db;
 }
 

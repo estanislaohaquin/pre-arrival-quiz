@@ -17,8 +17,9 @@ function expectUsable(questions: GeneratedQuestion[]) {
   for (const q of questions) {
     expect(new Set(q.options.map((o) => o.text)).size).toBe(4);
     const correct = q.options.filter((o) => o.correct).length;
-    if (q.rules.length === 1) expect(correct).toBe(1);
-    else expect([2, 3]).toContain(correct);
+    // One correct option per rule, so that every rule can be counted on its own.
+    expect(correct).toBe(q.rules.length);
+    expect(new Set(q.options.filter((o) => o.correct).map((o) => o.rule)).size).toBe(q.rules.length);
   }
 }
 
@@ -58,7 +59,7 @@ describe("with an LLM", () => {
 
   it.each<[string, (q: ReturnType<typeof goodQuestion>) => unknown, RegExp]>([
     ["a value that is not in the rules", (q) => ({ ...q, options: q.options.map((o, i) => (i === 0 ? { ...o, text: "You pay $999" } : o)) }), /\$999/],
-    ["an invented quote", (q) => ({ ...q, evidence: "Breakfast is included every day." }), /not a quote/],
+    ["an invented quote", (q) => ({ ...q, options: q.options.map((o) => ({ ...o, evidence: "Breakfast is included every day." })) }), /not a quote/],
     ["repeated options", (q) => ({ ...q, options: q.options.map((o, i) => (i > 1 ? { ...o, text: "Same" } : o)) }), /same/],
     ["no correct option", (q) => ({ ...q, options: q.options.map((o) => ({ ...o, correct: false })) }), /correct option/],
     ["three options", (q) => ({ ...q, options: q.options.slice(1) }), /malformed/],
@@ -75,6 +76,16 @@ describe("with an LLM", () => {
     expect(report.rejections[0]!.reason).toMatch(reason);
     const secondTry = JSON.parse(calls.filter((c) => c.purpose === "write")[1]!.user).tasks;
     expect(secondTry).toHaveLength(1);
+  });
+
+  it.each<[string, (q: ReturnType<typeof goodQuestion>) => unknown, RegExp]>([
+    ["both correct options about the same rule", (q) => ({ ...q, options: q.options.map((o) => (o.correct ? { ...o, evidence: q.options[0]!.evidence } : o)) }), /different rule/],
+    ["a hint about how many are correct", (q) => ({ ...q, text: "Which two statements are true here?" }), /how many/],
+    ["three correct options", (q) => ({ ...q, options: q.options.map((o, i) => (i === 2 ? { ...o, correct: true } : o)) }), /1 correct option for each/],
+  ])("rejects a multiple-answer question with %s", async (_name, breakIt, reason) => {
+    const { llm } = fakeLlm({ write: (t, round) => (t.taskId === "t6" && round === 1 ? breakIt(goodQuestion(t)) : goodQuestion(t)) });
+    const { report } = await run(llm);
+    expect(report.rejections.map((r) => r.reason)).toEqual([expect.stringMatching(reason)]);
   });
 
   it("replaces a question the verifier keeps answering differently", async () => {

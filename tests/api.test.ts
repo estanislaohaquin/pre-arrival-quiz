@@ -94,7 +94,9 @@ describe("creating a quiz", () => {
     pages["https://rules.test/harbor-lofts.md"] = markdownOf("harbor-lofts").replaceAll("$18", "$99");
     await create("R-2");
     expect((await call("GET", `/api/quiz/${id}`)).body).toEqual(before);
-    expect(db.prepare("SELECT COUNT(*) AS n FROM rules_snapshots").get()).toEqual({ n: 2 });
+    // Every version of the page is stored in full, and each attempt points to the one it used.
+    const used = db.prepare("SELECT s.markdown FROM attempts t JOIN rules_snapshots s ON s.id = t.snapshot_id ORDER BY t.rowid").all();
+    expect(used).toEqual([{ markdown: markdownOf("harbor-lofts") }, { markdown: pages["https://rules.test/harbor-lofts.md"] }]);
   });
 });
 
@@ -103,7 +105,7 @@ describe("answering", () => {
     const { call, create } = start();
     const quiz = (await call("GET", `/api/quiz/${await create()}`)).body;
     expect(quiz.result).toBeNull();
-    expect(Object.keys(quiz.questions[0]).sort()).toEqual(["choose", "id", "options", "selected", "text"]);
+    expect(Object.keys(quiz.questions[0]).sort()).toEqual(["id", "multiple", "options", "selected", "text"]);
   });
 
   it("keeps the answers when the guest reloads the page", async () => {
@@ -131,7 +133,8 @@ describe("answering", () => {
     const id = await create();
     const [q] = (await call("GET", `/api/quiz/${id}`)).body.questions;
     const send = (body: object) => call("PUT", `/api/quiz/${id}/answers/${q.id}`, body);
-    for (const body of [{ selected: [] }, { selected: ["z"] }, { selected: ["a", "b", "c", "d"] }, { selected: "a" }, {}]) {
+    // The first question has a single correct answer, so two options are too many.
+    for (const body of [{ selected: [] }, { selected: ["z"] }, { selected: ["a", "b"] }, { selected: "a" }, {}]) {
       expect((await send(body)).status, JSON.stringify(body)).toBe(400);
     }
     const other = (await call("GET", `/api/quiz/${await create("R-2")}`)).body.questions[0];
@@ -146,6 +149,30 @@ describe("answering", () => {
     expect(result.passed).toBe(false);
     expect(result.missed).toHaveLength(2);
     expect(result.missed.every((m: { rules: { text: string }[] }) => m.rules[0]!.text.length > 0)).toBe(true);
+  });
+
+  it("accepts any number of options on a multiple-answer question, and selecting all scores 0", async () => {
+    const { call, create, play } = start();
+    const id = await create();
+    const last = (await call("GET", `/api/quiz/${id}`)).body.questions[5];
+    expect(last.multiple).toBe(true);
+    const res = await call("PUT", `/api/quiz/${id}/answers/${last.id}`, { selected: ["a", "b", "c", "d"] });
+    expect(res.status).toBe(200);
+    expect((await play(id)).result.missed).toEqual([expect.objectContaining({ score: 0 })]);
+  });
+
+  it("counts only the rule that was missed when a question about two rules is half right", async () => {
+    const { call, create, correctOf, play, db } = start();
+    const id = await create();
+    const last = (await call("GET", `/api/quiz/${id}`)).body.questions[5];
+    const [seen, unseen] = correctOf(last.id);
+    await call("PUT", `/api/quiz/${id}/answers/${last.id}`, { selected: [seen] });
+    const { result } = await play(id);
+    const { option_rules } = db.prepare("SELECT option_rules FROM questions WHERE id = ?").get(last.id) as { option_rules: string };
+    const rule = JSON.parse(option_rules)[unseen!].text;
+    expect(result.missed).toEqual([{ question: last.text, score: 2, rules: [expect.objectContaining({ text: rule })] }]);
+    const missed = (await call("GET", "/api/desk/most-missed?buildingId=harbor-lofts")).body;
+    expect(missed).toEqual([expect.objectContaining({ rule, asked: 1, missed: 1, missedPercent: 100 })]);
   });
 
   it("passes at 70%", async () => {
@@ -175,12 +202,12 @@ describe("retakes", () => {
 
     const keys = (attempt: string, where: string) =>
       (db.prepare(
-        `SELECT rule_key FROM question_rules r JOIN questions q ON q.id = r.question_id
-         LEFT JOIN answers a ON a.question_id = q.id WHERE q.attempt_id = ? AND ${where}`,
+        `SELECT r.rule_key FROM question_rules r JOIN questions q ON q.id = r.question_id
+         LEFT JOIN rule_results res ON res.question_id = q.id AND res.rule_key = r.rule_key WHERE q.attempt_id = ? AND ${where}`,
       ).all(attempt) as { rule_key: string }[]).map((r) => r.rule_key);
     const asked = keys(retake.id, "1");
-    expect(asked).toEqual(expect.arrayContaining(keys(first, "a.score < 4")));
-    expect(asked.filter((k) => keys(first, "a.score = 4").includes(k))).toEqual([]);
+    expect(asked).toEqual(expect.arrayContaining(keys(first, "res.missed = 1")));
+    expect(asked.filter((k) => keys(first, "res.missed = 0").includes(k))).toEqual([]);
 
     expect(retake.number).toBe(2);
     expect((await call("GET", `/api/quiz/${first}`)).body).toEqual(before);

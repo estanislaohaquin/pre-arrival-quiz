@@ -8,15 +8,14 @@ export const markdownOf = (id: string) =>
 export const docOf = (id: string) => parseRules(markdownOf(id));
 
 interface WriterTask { taskId: string; kind: "single" | "multiple"; rules: string[]; previousProblems: string[]; alreadyAsked: string[] }
-export interface Written { taskId: string; text: string; evidence: string; options: { text: string; correct: boolean }[] }
+export interface Written { taskId: string; text: string; options: { text: string; correct: boolean; evidence: string }[] }
 
 export function goodQuestion(task: WriterTask): Written {
-  const truths = task.rules.map((text) => ({ text, correct: true }));
-  const lies = ["Ask a neighbour first", "Only on public holidays", "It is up to each guest"].map((text) => ({ text, correct: false }));
+  const truths = task.rules.map((text) => ({ text, correct: true, evidence: text }));
+  const lies = ["Ask a neighbour first", "Only on public holidays", "It is up to each guest"].map((text) => ({ text, correct: false, evidence: "" }));
   return {
     taskId: task.taskId,
     text: `What applies here, according to rule ${task.taskId}${task.alreadyAsked.length ? ", asked again" : ""}?`,
-    evidence: task.rules[0]!,
     options: [...truths, ...lies].slice(0, 4),
   };
 }

@@ -81,7 +81,7 @@ function fillTheBlank(rule: Rule, rng: Rng): Omit<Draft, "taskId"> | null {
   if (wrong.length < 3) return null;
   return {
     text: `Which value completes this house rule? “${rule.text.replaceAll(value.raw, "_____")}”`,
-    options: [{ text: value.raw, correct: true }, ...wrong.map((text) => ({ text, correct: false }))],
+    options: [{ text: value.raw, correct: true, rule }, ...wrong.map((text) => ({ text, correct: false, rule }))],
   };
 }
 
@@ -90,16 +90,20 @@ function trueStatements(truths: Rule[], all: Rule[], rng: Rng): Omit<Draft, "tas
   // Never alter a rule that is also shown as true: the pair would give the answer away.
   const others = shuffle(all, rng).filter((r) => !truths.some((t) => t.text.includes(r.text) || r.text.includes(t.text)));
   const sameSectionFirst = [...others.filter((r) => r.section === section), ...others.filter((r) => r.section !== section)];
-  const lies = new Set<string>();
+  // Each false statement remembers the rule it came from, to explain the mistake later.
+  const lies = new Map<string, Rule>();
   for (const rule of sameSectionFirst) {
     if (truths.length + lies.size === 4) break;
     const lie = falseVersion(rule, rng);
-    if (lie) lies.add(lie);
+    if (lie) lies.set(lie, rule);
   }
   if (truths.length + lies.size < 4) return null;
   return {
     text: truths.length > 1 ? "Which of these statements match the house rules?" : "Which of these statements matches the house rules?",
-    options: [...truths.map((r) => ({ text: r.text, correct: true })), ...[...lies].map((text) => ({ text, correct: false }))],
+    options: [
+      ...truths.map((rule) => ({ text: rule.text, correct: true, rule })),
+      ...[...lies].map(([text, rule]) => ({ text, correct: false, rule })),
+    ],
   };
 }
 

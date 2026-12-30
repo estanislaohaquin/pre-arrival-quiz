@@ -33,7 +33,7 @@ Open http://localhost:3000. The front desk key is printed in the log when the ap
 curl -X POST localhost:3000/api/desk/quizzes -H "authorization: Bearer $KEY" \
   -H "content-type: application/json" -d '{"buildingId":"harbor-lofts","guestRef":"HL-1001"}'
 
-# 2. Guest: read the quiz. "choose" says how many options to select
+# 2. Guest: read the quiz. "multiple" says if several options can be selected
 curl localhost:3000/api/quiz/$ATTEMPT_ID
 
 # 3. Guest: answer each question. The last answer returns the result
@@ -75,14 +75,14 @@ curl "localhost:3000/api/desk/most-missed?buildingId=harbor-lofts" -H "authoriza
 ### How a question is checked
 
 1. Code chooses the rules. The LLM only writes the wording.
-2. Code checks the shape, four different options, the number of correct ones, a word-for-word quote from the rule, and that every number in a correct option appears in that section.
+2. Code checks the shape, four different options, the number of correct ones, a word-for-word quote from the rule behind each correct one, and that every number in a correct option appears in that section.
 3. A second model answers the question from the rules without seeing the answer key. If it disagrees, the question is dropped.
 
 One call has 20 seconds, and all the calls of one quiz have 45. After that, the code-built questions fill the gaps. These checks reduce bad questions but cannot rule them out: both models could misread a rule in the same way.
 
 ### Scoring
 
-- **Multiple-answer questions** score 4 × (correct options selected ÷ correct options). The quiz says how many to choose and refuses more, so selecting everything does not score 4.
+- **Multiple-answer questions** say "Select all that apply" and accept any number of options. The score is 4 × (correct selected − wrong selected) ÷ correct options, never below 0. The brief only says "proportional to the correctly selected answers". Without taking points away for wrong options, selecting everything would always score 4.
 - **Order matters because later questions weigh more.** The four single-answer questions go first and the two multiple-answer ones last, at random within each group.
 
 ### Data
@@ -90,8 +90,9 @@ One call has 20 seconds, and all the calls of one quiz have 45. After that, the 
 - **An attempt** is one guest going once through one quiz. Its questions are stored before the guest sees them, so a reload continues at the first unanswered question.
 - **Each guest gets their own quiz**, from the sections and rules asked least so far in that building. This way the front desk learns about every rule, not always the same six.
 - **A rule is one sentence** of the page, joined to the previous one when it makes no sense alone. Results are added up per rule, because each guest gets different questions.
-- **The miss percentage counts first attempts only.** A retake comes after the guest has read the rule. A half-right question counts as missed for each of its rules.
-- **The page is read once for each new quiz**, and every version used is stored. If the page is down, the last stored copy is used. An open quiz does not change when the rules do.
+- **The miss percentage counts first attempts only.** A retake comes after the guest has read the rule.
+- **A question about two rules has one correct option for each**, so each rule is counted on its own. A rule is missed when its correct option was not selected, or when a wrong option about it was. A wrong option about any other rule costs points and is explained to the guest, but is not in the percentages, because that rule was not the one being asked.
+- **The page is read once for each new quiz**, and every version used is stored in full. Each attempt points to its version. If the page is down, the last stored copy is used. An open quiz does not change when the rules do.
 
 ### Access
 
@@ -103,7 +104,7 @@ One call has 20 seconds, and all the calls of one quiz have 45. After that, the 
 Left out on purpose, in the order I would build them:
 
 1. **Real access control:** links that expire, and a user for each front desk employee.
-2. **Sending the link** by email or SMS from the reservation system. Today the front desk copies it.
+2. **The connection to the reservation system.** In production, it would call `POST /api/desk/quizzes` for each new booking and send the link by email or SMS, with nobody involved. In this proof of concept, the front desk page takes its place: a person types the reservation number and copies the link.
 3. **A person approving questions** before guests see them, at least when a page changes.
 4. **LLM observability** (Langfuse or similar). Each call's model, time, tokens and error are stored in `llm_calls`, and rejected questions in `attempts.generation_report`, but there is no screen for them.
 5. **Asking everyone's most missed rules more often.** It conflicts with asking the least asked, so it needs a decision on how to mix them.
@@ -121,10 +122,11 @@ I used Claude (Claude Code) for planning, code, tests and this README.
 - **Choosing the rules.** Its first version gave each rule risk points. I objected that a check-in rule weighed less than one with a serious consequence, and that guests would always get the same questions. A test confirmed it: 20 quizzes used the same 10 rules. Now the least asked sections and rules go first.
 - **Topics.** It treated the brief's examples (parking, noise, check-in, deposits) as priorities. I pointed out that the brief does not say that, and they were removed.
 - **Pass mark.** It proposed 3 of 4. I set 70%.
-- **Front desk.** I added the miss percentage next to the counts.
+- **Front desk.** I added the miss percentage next to the counts, and asked for questions about two rules to count each rule on its own.
+- **Multiple-answer questions.** It told the guest how many options to choose. I changed that to "Select all that apply". Claude then proposed taking points away for wrong options, so that selecting everything does not score 4.
 - **House rules URL.** It read "both" as the two buildings. I read it as raw files and Gists, so the app accepts either.
 
-**What I kept from it:** the second model that answers without the answer key, the questions built by code, the limit on how many options can be selected, and the database triggers.
+**What I kept from it:** the second model that answers without the answer key, the questions built by code, and the database triggers.
 
 ## TIME SPENT
 
