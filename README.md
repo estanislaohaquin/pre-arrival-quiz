@@ -78,7 +78,7 @@ curl "localhost:3000/api/desk/most-missed?buildingId=harbor-lofts" -H "authoriza
 2. Code checks the shape, four different options, the number of correct ones, a word-for-word quote from the rule behind each correct one, that every number in a correct option appears in that section, and that the correct one is not much longer than the rest.
 3. A second model answers the question from the rules without seeing the answer key. If it disagrees, the question is dropped.
 
-One call has 20 seconds, and all the calls of one quiz have 45. If the API answers that the rate limit was reached and says how long to wait, the app waits once, as long as it fits in those 45 seconds. After that, the code-built questions fill the gaps. These checks reduce bad questions but cannot rule them out: both models could misread a rule in the same way.
+One call has 20 seconds, and all the calls of one quiz have 45. If the API answers that the rate limit was reached and says how long to wait, the app waits once, as long as it fits in those 45 seconds. After that, the code-built questions fill the gaps. These checks reduce bad questions but cannot rule them out: both models can misread a rule in the same way. It happened in a test with Groq. Pine Court's rule says "Towels are in the unit; pool towels are not provided", and a question gave as correct "You must bring your own towel; pool towels are not provided". The model added the first half, the quote was real, and the verifier agreed. I then told both models to stick to what the text states, which makes this less likely but does not prevent it. That is why a person approving questions is on the [NOT BUILT](#not-built) list.
 
 ### Scoring
 
