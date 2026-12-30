@@ -126,7 +126,7 @@ I used Claude (Claude Code) for planning, code, tests and this README.
 **Where I corrected it:**
 
 - **Which rules to ask.** Its first version scored rules by risk. I objected that guests would always get the same questions, and a test confirmed it: 20 quizzes used the same 10 rules. The front desk would never learn about the rest. Now a guest's first quiz asks the least asked rules, which builds a baseline for all of them.
-- **Blaming the right rule.** In a question about two rules, a half-right answer counted as a miss for both. I asked to separate them. Otherwise, the front desk would end up explaining a rule the guest had understood.
+- **Blaming the right rule.** In a question about two rules, a half-right answer counted as a miss for both. I asked to separate them. Otherwise, the miss percentage of a rule the guest had understood would go up by mistake, and the front desk would end up explaining it.
 - **Checking the LLM.** After a bad question got through, it suggested that a person approve the questions before guests see them. I said that defeats the point of automating this. The next step is now to measure what the verifier misses, and send only the doubtful cases to a person.
 
 **What I kept from it:** the second model that answers without the answer key, the questions built by code, and the database triggers.
