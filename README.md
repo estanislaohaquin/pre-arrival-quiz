@@ -85,6 +85,7 @@ One call has 20 seconds, and all the calls of one quiz have 45. If the API answe
 ### Scoring
 
 - **Multiple-answer questions** say "Select all that apply" and accept any number of options. The score is 4 × (correct selected − wrong selected) ÷ correct options, never below 0. The brief only says "proportional to the correctly selected answers". Without taking points away for wrong options, selecting everything would always score 4.
+- **The percentage is rounded down**, so 69.9% never looks like the 70% needed to pass.
 - **Order matters because later questions weigh more.** The four single-answer questions go first and the two multiple-answer ones last, at random within each group.
 
 ### Data

@@ -171,17 +171,20 @@ describe("answering", () => {
     const { result } = await play(id);
     const { option_rules } = db.prepare("SELECT option_rules FROM questions WHERE id = ?").get(last.id) as { option_rules: string };
     const rule = JSON.parse(option_rules)[unseen!].text;
-    expect(result.missed).toEqual([{ question: last.text, score: 2, rules: [expect.objectContaining({ text: rule })] }]);
+    const seenText = last.options.find((o: { id: string }) => o.id === seen).text;
+    expect(result.missed).toEqual([
+      { question: last.text, score: 2, guestAnswered: [seenText], rules: [expect.objectContaining({ text: rule })] },
+    ]);
     const missed = (await call("GET", "/api/desk/most-missed?buildingId=harbor-lofts")).body;
     expect(missed).toEqual([expect.objectContaining({ rule, asked: 1, missed: 1, missedPercent: 100 })]);
   });
 
   it("passes at 70%", async () => {
     const { create, play } = start();
-    // Missing the first question leaves 87%. Missing the first two leaves 73%.
-    expect((await play(await create("R-1"), [0, 1])).result).toMatchObject({ finalScore: 2.91, passed: true });
+    // Missing the first question leaves 87%. Missing the first two leaves 72%.
+    expect((await play(await create("R-1"), [0, 1])).result).toMatchObject({ finalScore: 2.91, percent: 72, passed: true });
     // Missing the last two leaves 60%.
-    expect((await play(await create("R-2"), [4, 5])).result).toMatchObject({ finalScore: 2.41, passed: false });
+    expect((await play(await create("R-2"), [4, 5])).result).toMatchObject({ finalScore: 2.41, percent: 60, passed: false });
   });
 });
 

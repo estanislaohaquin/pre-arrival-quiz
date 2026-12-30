@@ -29,6 +29,7 @@ button.plain { background: none; color: var(--accent); padding: 4px 8px; text-de
 progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .error { color: var(--bad); }
 .score { font-size: 2.4rem; font-weight: 700; line-height: 1.1; }
+.answers { margin: 0 0 12px; padding-left: 20px; }
 blockquote { margin: 8px 0 0; padding: 4px 0 4px 14px; border-left: 3px solid var(--accent); }
 label.field { display: grid; gap: 4px; font-size: .9rem; color: var(--soft); }
 input[type=text], input[type=password], select { font: inherit; color: var(--ink); padding: 9px 12px; border: 1px solid #aab2aa; border-radius: 8px; background: #fff; min-width: 0; width: 100%; }

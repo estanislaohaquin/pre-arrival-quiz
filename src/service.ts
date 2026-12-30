@@ -5,7 +5,7 @@ import { generateQuiz, MIN_QUESTIONS, type GeneratedQuestion } from "./generate.
 import type { Llm } from "./llm.js";
 import { seeded } from "./random.js";
 import { fetchRules, parseRules, sha, type RulesDoc } from "./rules.js";
-import { finalScore, MAX_SCORE, missedRules, scoreAnswer, weightAt } from "./scoring.js";
+import { finalScore, MAX_SCORE, missedRules, percentOf, scoreAnswer, weightAt } from "./scoring.js";
 
 /** An error that is safe to show to whoever made the request. */
 export class AppError extends Error {
@@ -193,6 +193,12 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
     return rules.map(({ section, text }) => ({ section, text }));
   }
 
+  /** The texts of the options with these ids. */
+  function labels(q: QuestionRow, optionIds: string): string[] {
+    const options = JSON.parse(q.options) as Option[];
+    return ids(optionIds).map((id) => options.find((o) => o.id === id)!.text);
+  }
+
   /** What the guest may see. Scores and rules only appear once every question is answered. */
   function guestView(attempt: AttemptRow) {
     const questions = questionRows(attempt.id);
@@ -213,11 +219,17 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
         ? {
             finalScore: round2(attempt.final_score!),
             maxScore: MAX_SCORE,
+            percent: percentOf(attempt.final_score!),
             passed: attempt.passed === 1,
             canRetake: attempt.passed === 0,
             missed: questions
               .filter((q) => q.score! < MAX_SCORE)
-              .map((q) => ({ question: q.text, score: round2(q.score!), rules: rulesToExplain(q) })),
+              .map((q) => ({
+                question: q.text,
+                score: round2(q.score!),
+                guestAnswered: labels(q, q.selected!),
+                rules: rulesToExplain(q),
+              })),
           }
         : null,
     };
@@ -288,10 +300,6 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
   /** One attempt for the front desk, with the mistakes that cost the guest the most points first. */
   function frontDeskView(attempt: AttemptRow) {
     const questions = questionRows(attempt.id);
-    const labels = (q: QuestionRow, chosen: string) => {
-      const options = JSON.parse(q.options) as Option[];
-      return ids(chosen).map((id) => options.find((o) => o.id === id)!.text);
-    };
     return {
       attemptId: attempt.id,
       number: attempt.number,
@@ -301,6 +309,7 @@ export function createService(db: Db, config: Config, llm: Llm | null, log: Logg
       questions: questions.length,
       finalScore: attempt.final_score === null ? null : round2(attempt.final_score),
       maxScore: MAX_SCORE,
+      percent: attempt.final_score === null ? null : percentOf(attempt.final_score),
       createdAt: attempt.created_at,
       completedAt: attempt.completed_at,
       missed: questions

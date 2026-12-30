@@ -35,6 +35,11 @@ export function missedRules(
   return new Set(ruleKeys.filter((key) => keys.includes(key)));
 }
 
+/** Rounded down, so 69.9% is never shown as the 70% needed to pass. */
+export function percentOf(score: number): number {
+  return Math.floor(Number(((100 * score) / MAX_SCORE).toFixed(4)));
+}
+
 export function finalScore(items: readonly { score: number; weight: number }[]): number {
   if (items.length === 0) throw new Error("cannot score an empty quiz");
   const total = items.reduce((sum, i) => sum + i.score * i.weight, 0);

@@ -25,7 +25,7 @@ function attemptDetails(attempt) {
 }
 
 const attemptSummary = (a) =>
-  a.status === "not finished" ? `${a.answered} of ${a.questions} answered` : `${a.finalScore} / ${a.maxScore}`;
+  a.status === "not finished" ? `${a.answered} of ${a.questions} answered` : `${a.finalScore} / ${a.maxScore} (${a.percent}%)`;
 
 function guestRow({ guestRef, latest, earlier }) {
   return el("tr", {},

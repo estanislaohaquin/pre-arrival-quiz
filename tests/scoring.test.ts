@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finalScore, missedRules, scoreAnswer, weightAt } from "../src/scoring.js";
+import { finalScore, missedRules, percentOf, scoreAnswer, weightAt } from "../src/scoring.js";
 
 describe("scoreAnswer", () => {
   it("gives 4 or 0 on a single-answer question", () => {
@@ -59,6 +59,10 @@ describe("weights and final score", () => {
     // (4×1 + 0×1.1 + 2×1.21) ÷ (1 + 1.1 + 1.21) = 6.42 ÷ 3.31
     const scores = [4, 0, 2].map((score, i) => ({ score, weight: weightAt(i) }));
     expect(finalScore(scores)).toBeCloseTo(6.42 / 3.31, 6);
+  });
+
+  it("shows a percentage that never makes a fail look like a pass", () => {
+    expect([0, 1.11, 2.79, 2.799659, 2.8, 4].map(percentOf)).toEqual([0, 27, 69, 69, 70, 100]);
   });
 
   it("stays between 0 and 4", () => {

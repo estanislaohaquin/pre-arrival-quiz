@@ -85,7 +85,7 @@ function showResult({ result }) {
   show(
     el("h1", {}, result.passed ? "You are ready for your stay" : "Some rules need another look"),
     el("div", { className: "card" },
-      el("div", { className: "score" }, `${result.finalScore} / ${result.maxScore}`),
+      el("div", { className: "score" }, `${result.finalScore} / ${result.maxScore} (${result.percent}%)`),
       el("p", { className: "soft", style: "margin:8px 0 0" },
         result.passed ? "Thank you. The front desk can see that you finished." : "This does not affect your check-in. The front desk can help you with any question.")),
     ...(result.missed.length
@@ -93,6 +93,9 @@ function showResult({ result }) {
         ...result.missed.map((m) => el("div", { className: "card" },
           el("p", { style: "font-weight:600" }, m.question),
           el("p", { className: "soft small" }, m.score > 0 ? `Partly right: ${m.score} of ${result.maxScore} points` : "Not right"),
+          el("p", { style: "margin-bottom:4px" }, "You answered:"),
+          el("ul", { className: "answers" }, ...m.guestAnswered.map((text) => el("li", {}, text))),
+          el("p", { style: "margin-bottom:0" }, m.rules.length === 1 ? "The rule:" : "The rules:"),
           ...m.rules.map((r) => el("blockquote", {}, r.text))))]
       : []),
     result.canRetake ? el("div", {}, el("p", {}, "You can try again if you want to. It is optional."), again, error) : null);
