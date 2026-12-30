@@ -2,7 +2,7 @@
 
 Turns a building's house rules (a Markdown page at a URL) into a short quiz for each guest, scores it, and shows the front desk which rules guests misunderstand.
 
-Node.js and TypeScript, Fastify, SQLite, and any OpenAI-compatible LLM (Groq by default). **This is a proof of concept**: see [what is missing for production](#not-built).
+Node.js and TypeScript, Fastify, SQLite, and any OpenAI-compatible LLM (Groq by default). What is simulated or missing for production is in [NOT BUILT](#not-built).
 
 ![How the quiz works and where each decision applies](docs/flow.svg)
 
@@ -73,7 +73,7 @@ curl "localhost:3000/api/desk/most-missed?buildingId=harbor-lofts" -H "authoriza
 
 - **The LLM writes a question the rules do not support:** it is dropped and retried once with the reason, and if it fails again a question built by code from the rule's own text replaces it.
 - **What "passed" means:** 70% or more (2.8 of 4). The front desk sees "ready" or "needs review" for each guest, with the rules to explain, and it never blocks check-in.
-- **Retakes:** optional, and only after a failed quiz. A retake is a new attempt that starts with the missed rules and never repeats a rule answered right. The earlier attempt does not change.
+- **Retakes:** optional, and only after a failed quiz. A retake is a new attempt that starts with the missed rules, asked with new questions, and never repeats a rule answered right. The earlier attempt does not change.
 - **What is immutable:** questions, options, correct answers and weights from the moment the quiz is created, and each answer from the moment it is saved. Database triggers enforce it.
 - **What to do with the most missed rules:** explain them in the welcome message, or rewrite them on the house-rules page, starting with those that have a high percentage and enough answers.
 
@@ -94,8 +94,8 @@ One call has 20 seconds, and all the calls of one quiz have 45. If the API answe
 ### Data
 
 - **An attempt** is one guest going once through one quiz. Its questions are stored before the guest sees them, so a reload continues at the first unanswered question.
-- **Each guest gets their own quiz**, from the sections and rules asked least so far in that building. This way the front desk learns about every rule, not always the same six.
-- **A rule is one sentence** of the page, joined to the previous one when it makes no sense alone. Results are added up per rule, because each guest gets different questions.
+- **Each guest gets their own quiz**, from the sections and rules asked least so far in that building. This way the front desk learns about every rule.
+- **A rule is one sentence** of the page, joined to the previous one when it makes no sense alone. Guests get different questions, so the front desk sees how often each rule was asked and missed, not each question.
 - **The miss percentage counts first attempts only.** A retake comes after the guest has read the rule.
 - **A question about two rules has one correct option for each**, so each rule is counted on its own. A rule is missed when its correct option was not selected, or when a wrong option about it was. A wrong option about any other rule costs points and is explained to the guest, but is not in the percentages, because that rule was not the one being asked.
 - **The page is read once for each new quiz**, and every version used is stored in full. Each attempt points to its version. If the page is down, the last stored copy is used. An open quiz does not change when the rules do.
@@ -110,10 +110,10 @@ One call has 20 seconds, and all the calls of one quiz have 45. If the API answe
 Left out on purpose, in the order I would build them:
 
 1. **Real access control:** links that expire, and a user for each front desk employee.
-2. **The connection to the reservation system.** In production, it would call `POST /api/desk/quizzes` for each new booking and send the link by email or SMS, with nobody involved. In this proof of concept, the front desk page takes its place: a person types the reservation number and copies the link.
+2. **The connection to the reservation system.** In production, it would call `POST /api/desk/quizzes` for each new booking and send the link by email or SMS, with nobody involved. Here, the front desk page takes its place: a person types the reservation number and copies the link.
 3. **Measuring what the checks miss.** A set of known bad questions, like the towel one above, run automatically on every prompt or model change to count how many the verifier lets through. With that number, a stronger verifier that checks each statement of an option separately. A person would only look at the questions it is unsure about, not approve every one.
 4. **LLM observability** (Langfuse or similar). Each call's model, time, tokens and error are stored in `llm_calls`, and rejected questions in `attempts.generation_report`, but there is no screen for them.
-5. **Asking everyone's most missed rules more often.** It conflicts with asking the least asked, so it needs a decision on how to mix them.
+5. **Asking the most missed rules more often.** Asking the least asked first is deliberate: it builds a baseline for every rule. Once there is enough data, the quiz can focus on the most missed ones.
 6. **Other languages.** Splitting sentences and building questions by code assume English, 12-hour times and dollars.
 7. **Deployment, rate limits and data retention.** The app is one process with one SQLite file. Node still marks its built-in SQLite as experimental, so production should move to Postgres.
 
@@ -121,16 +121,13 @@ Left out on purpose, in the order I would build them:
 
 I used Claude (Claude Code) for planning, code, tests and this README.
 
-**How it went.** Claude started writing code from the brief. I stopped it, asked for the plan first, and we went through it decision by decision before building. Then it built in parts and explained each one.
+**How it went.** Claude started coding right away. I stopped it. We spent about two hours on the problem first: what the front desk needs to learn, what each decision implies, debating options and drawing diagrams until the flow was clear. Only then did I let it build, in parts, explaining each one.
 
-**What I changed in its plan:**
+**Where I corrected it:**
 
-- **Choosing the rules.** Its first version gave each rule risk points. I objected that a check-in rule weighed less than one with a serious consequence, and that guests would always get the same questions. A test confirmed it: 20 quizzes used the same 10 rules. Now the least asked sections and rules go first.
-- **Topics.** It treated the brief's examples (parking, noise, check-in, deposits) as priorities. I pointed out that the brief does not say that, and they were removed.
-- **Pass mark.** It proposed 3 of 4. I set 70%.
-- **Front desk.** I added the miss percentage next to the counts, and asked for questions about two rules to count each rule on its own.
-- **Multiple-answer questions.** It told the guest how many options to choose. I changed that to "Select all that apply". Claude then proposed taking points away for wrong options, so that selecting everything does not score 4.
-- **House rules URL.** It read "both" as the two buildings. I read it as raw files and Gists, so the app accepts either.
+- **Which rules to ask.** Its first version scored rules by risk. I objected that guests would always get the same questions, and a test confirmed it: 20 quizzes used the same 10 rules. The front desk would never learn about the rest. Now a guest's first quiz asks the least asked rules, which builds a baseline for all of them.
+- **Blaming the right rule.** In a question about two rules, a half-right answer counted as a miss for both. I asked to separate them. Otherwise, the front desk would end up explaining a rule the guest had understood.
+- **Checking the LLM.** After a bad question got through, it suggested that a person approve the questions before guests see them. I said that defeats the point of automating this. The next step is now to measure what the verifier misses, and send only the doubtful cases to a person.
 
 **What I kept from it:** the second model that answers without the answer key, the questions built by code, and the database triggers.
 
