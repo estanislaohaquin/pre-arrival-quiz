@@ -1,0 +1,131 @@
+# Pre-arrival quiz
+
+Turns a building's house rules (a Markdown page at a URL) into a short quiz for each guest, scores it, and shows the front desk which rules guests misunderstand.
+
+Node.js and TypeScript, Fastify, SQLite, and any OpenAI-compatible LLM (Groq by default). **This is a proof of concept**: see [what is missing for production](#not-built).
+
+![How the quiz works and where each decision applies](docs/flow.svg)
+
+## HOW TO RUN
+
+You need Node.js 22.13 or newer.
+
+```bash
+npm install
+cp .env.example .env
+npm run build
+npm start
+```
+
+Open http://localhost:3000. The front desk key is printed in the log when the app starts, or set your own in `OPS_API_KEY`. Create a quiz with any reservation number, then open its link as the guest.
+
+**LLM key (optional).** Put a free [Groq](https://console.groq.com/keys) key in `LLM_API_KEY`. Without one, the app works the same with questions built by code. `npm run check:llm` prints a sample quiz for each building, with what was rejected and why, and saves nothing.
+
+**House rules.** `HOUSE_RULES_URLS` is a list of `id=url` pairs. A raw GitHub file, a raw Gist and a normal Gist link all work, and a new building needs no code change. To use the copies in `./rules` instead, run `npm run rules` in another terminal and switch to the commented line in `.env`.
+
+**Tests.** `npm test` and `npm run typecheck`. They need no network and no key.
+
+<details>
+<summary>The same flow with HTTP calls</summary>
+
+```bash
+# 1. Front desk: create the quiz. Returns {"attemptId", "guestRef", "link"}
+curl -X POST localhost:3000/api/desk/quizzes -H "authorization: Bearer $KEY" \
+  -H "content-type: application/json" -d '{"buildingId":"harbor-lofts","guestRef":"HL-1001"}'
+
+# 2. Guest: read the quiz. "choose" says how many options to select
+curl localhost:3000/api/quiz/$ATTEMPT_ID
+
+# 3. Guest: answer each question. The last answer returns the result
+curl -X PUT localhost:3000/api/quiz/$ATTEMPT_ID/answers/$QUESTION_ID \
+  -H "content-type: application/json" -d '{"selected":["b"]}'
+
+# 4. Guest: try again, only after a failed quiz
+curl -X POST localhost:3000/api/quiz/$ATTEMPT_ID/retake
+
+# 5. Front desk: results per guest, and most missed rules
+curl "localhost:3000/api/desk/guests?buildingId=harbor-lofts" -H "authorization: Bearer $KEY"
+curl "localhost:3000/api/desk/most-missed?buildingId=harbor-lofts" -H "authorization: Bearer $KEY"
+```
+
+</details>
+
+### Where things are
+
+| File | What it does |
+| --- | --- |
+| `src/rules.ts` | Reads the page and splits it into rules |
+| `src/plan.ts` | Chooses which rules to ask |
+| `src/generate.ts` | LLM writes, code checks, second LLM verifies |
+| `src/fallback.ts` | Builds questions without an LLM |
+| `src/scoring.ts` | Scores, weights and final score |
+| `src/db.ts` | Tables, and the triggers that make them immutable |
+| `src/service.ts` | Creating, answering and retaking a quiz, and the front desk views |
+
+## ASSUMPTIONS
+
+### The five decisions
+
+- **The LLM writes a question the rules do not support:** it is dropped and retried once with the reason, and if it fails again a question built by code from the rule's own text replaces it.
+- **What "passed" means:** 70% or more (2.8 of 4). The front desk sees "ready" or "needs review" for each guest, with the rules to explain, and it never blocks check-in.
+- **Retakes:** optional, and only after a failed quiz. A retake is a new attempt that starts with the missed rules and never repeats a rule answered right. The earlier attempt does not change.
+- **What is immutable:** questions, options, correct answers and weights from the moment the quiz is created, and each answer from the moment it is saved. Database triggers enforce it.
+- **What to do with the most missed rules:** explain them in the welcome message, or rewrite them on the house-rules page, starting with those that have a high percentage and enough answers.
+
+### How a question is checked
+
+1. Code chooses the rules. The LLM only writes the wording.
+2. Code checks the shape, four different options, the number of correct ones, a word-for-word quote from the rule, and that every number in a correct option appears in that section.
+3. A second model answers the question from the rules without seeing the answer key. If it disagrees, the question is dropped.
+
+One call has 20 seconds, and all the calls of one quiz have 45. After that, the code-built questions fill the gaps. These checks reduce bad questions but cannot rule them out: both models could misread a rule in the same way.
+
+### Scoring
+
+- **Multiple-answer questions** score 4 × (correct options selected ÷ correct options). The quiz says how many to choose and refuses more, so selecting everything does not score 4.
+- **Order matters because later questions weigh more.** The four single-answer questions go first and the two multiple-answer ones last, at random within each group.
+
+### Data
+
+- **An attempt** is one guest going once through one quiz. Its questions are stored before the guest sees them, so a reload continues at the first unanswered question.
+- **Each guest gets their own quiz**, from the sections and rules asked least so far in that building. This way the front desk learns about every rule, not always the same six.
+- **A rule is one sentence** of the page, joined to the previous one when it makes no sense alone. Results are added up per rule, because each guest gets different questions.
+- **The miss percentage counts first attempts only.** A retake comes after the guest has read the rule. A half-right question counts as missed for each of its rules.
+- **The page is read once for each new quiz**, and every version used is stored. If the page is down, the last stored copy is used. An open quiz does not change when the rules do.
+
+### Access
+
+- **The guest's link is the access.** It has 128 random bits, so it cannot be guessed, but anyone who has it can open the quiz.
+- **The front desk shares one key.**
+
+## NOT BUILT
+
+Left out on purpose, in the order I would build them:
+
+1. **Real access control:** links that expire, and a user for each front desk employee.
+2. **Sending the link** by email or SMS from the reservation system. Today the front desk copies it.
+3. **A person approving questions** before guests see them, at least when a page changes.
+4. **LLM observability** (Langfuse or similar). Each call's model, time, tokens and error are stored in `llm_calls`, and rejected questions in `attempts.generation_report`, but there is no screen for them.
+5. **Asking everyone's most missed rules more often.** It conflicts with asking the least asked, so it needs a decision on how to mix them.
+6. **Other languages.** Splitting sentences and building questions by code assume English, 12-hour times and dollars.
+7. **Deployment, rate limits and data retention.** The app is one process with one SQLite file. Node still marks its built-in SQLite as experimental, so production should move to Postgres.
+
+## AI LOG
+
+I used Claude (Claude Code) for planning, code, tests and this README.
+
+**How it went.** Claude started writing code from the brief. I stopped it, asked for the plan first, and we went through it decision by decision before building. Then it built in parts and explained each one.
+
+**What I changed in its plan:**
+
+- **Choosing the rules.** Its first version gave each rule risk points. I objected that a check-in rule weighed less than one with a serious consequence, and that guests would always get the same questions. A test confirmed it: 20 quizzes used the same 10 rules. Now the least asked sections and rules go first.
+- **Topics.** It treated the brief's examples (parking, noise, check-in, deposits) as priorities. I pointed out that the brief does not say that, and they were removed.
+- **Pass mark.** It proposed 3 of 4. I set 70%.
+- **Front desk.** I added the miss percentage next to the counts.
+- **House rules URL.** It read "both" as the two buildings. I read it as raw files and Gists, so the app accepts either.
+
+**What I kept from it:** the second model that answers without the answer key, the questions built by code, the limit on how many options can be selected, and the database triggers.
+
+## TIME SPENT
+
+TODO: hours
