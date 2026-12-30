@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Front desk: pre-arrival quiz</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="wide">
+    <h1>Pre-arrival quiz</h1>
+
+    <form id="login" class="card row">
+      <label class="field">Front desk key <input id="key" type="password" autocomplete="current-password" required></label>
+      <button>Open</button>
+    </form>
+    <p id="error" class="error" role="alert"></p>
+
+    <div id="desk" hidden>
+      <label class="field" style="max-width:320px">Building <select id="building"></select></label>
+
+      <h2>New quiz</h2>
+      <form id="create" class="card row">
+        <label class="field">Reservation number <input id="guest" type="text" maxlength="100" required></label>
+        <button>Create link</button>
+      </form>
+      <p id="link" role="status"></p>
+
+      <h2>Most missed rules</h2>
+      <p class="soft small">Rules at the top with several answers are unclear to guests: explain them in the welcome message, or rewrite them. A high percentage with one or two answers does not say much yet. Only first tries count.</p>
+      <div id="missed" class="scroll"></div>
+
+      <h2>Guests</h2>
+      <div id="guests" class="scroll"></div>
+    </div>
+  </main>
+  <script type="module" src="/desk.js"></script>
+</body>
+</html>
