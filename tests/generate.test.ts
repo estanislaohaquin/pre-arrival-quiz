@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { generateQuiz, valuesIn, type GeneratedQuestion } from "../src/generate.js";
+import type { Llm } from "../src/llm.js";
+import { seeded } from "../src/random.js";
+import { sha } from "../src/rules.js";
+import { BUILDINGS, docOf, fakeLlm, goodQuestion } from "./helpers.js";
+
+const run = (llm: Llm | null, id: string = "harbor-lofts", seed = "1", budgetMs = 5000) =>
+  generateQuiz({
+    doc: docOf(id), size: 6, rng: seeded(sha(seed)), llm, budgetMs,
+    asked: { sections: new Map(), rules: new Map() },
+  });
+
+/** What must be true of any quiz, no matter what the LLM did. */
+function expectUsable(questions: GeneratedQuestion[]) {
+  expect(questions.length).toBe(6);
+  for (const q of questions) {
+    expect(new Set(q.options.map((o) => o.text)).size).toBe(4);
+    const correct = q.options.filter((o) => o.correct).length;
+    if (q.rules.length === 1) expect(correct).toBe(1);
+    else expect([2, 3]).toContain(correct);
+  }
+}
+
+describe.each(BUILDINGS)("without an LLM, %s", (id) => {
+  it("always gets a full quiz, and its answers come from the rules", async () => {
+    for (let i = 0; i < 100; i++) {
+      const { questions } = await run(null, id, String(i));
+      expectUsable(questions);
+      for (const q of questions) {
+        const source = q.rules.map((r) => r.text).join(" ");
+        for (const o of q.options.filter((o) => o.correct)) expect(source).toContain(o.text);
+      }
+    }
+  });
+
+  it("never alters a limit, because the altered sentence could still be true", async () => {
+    for (let i = 0; i < 100; i++) {
+      for (const q of (await run(null, id, String(i))).questions.filter((q) => q.text.startsWith("Which of these"))) {
+        for (const o of q.options.filter((o) => !o.correct)) {
+          expect(o.text).not.toMatch(/taller than (?!2\.0 m)|staying past (?!10:00 PM)|come until (?!9:00 PM)/);
+        }
+      }
+    }
+  });
+});
+
+describe("with an LLM", () => {
+  it("uses its questions when the checks and the verifier agree", async () => {
+    const { llm, calls } = fakeLlm();
+    const { questions, report } = await run(llm);
+    expectUsable(questions);
+    expect(report).toEqual({ llmQuestions: 6, fallbackQuestions: 0, rejections: [], errors: [] });
+    expect(calls.map((c) => c.purpose)).toEqual(["write", "verify"]);
+    // The verifier must not be told which options were marked as correct.
+    expect(calls[1]!.user).not.toMatch(/"correct"/);
+  });
+
+  it.each<[string, (q: ReturnType<typeof goodQuestion>) => unknown, RegExp]>([
+    ["a value that is not in the rules", (q) => ({ ...q, options: q.options.map((o, i) => (i === 0 ? { ...o, text: "You pay $999" } : o)) }), /\$999/],
+    ["an invented quote", (q) => ({ ...q, evidence: "Breakfast is included every day." }), /not a quote/],
+    ["repeated options", (q) => ({ ...q, options: q.options.map((o, i) => (i > 1 ? { ...o, text: "Same" } : o)) }), /same/],
+    ["no correct option", (q) => ({ ...q, options: q.options.map((o) => ({ ...o, correct: false })) }), /correct option/],
+    ["three options", (q) => ({ ...q, options: q.options.slice(1) }), /malformed/],
+    ["a question with missing fields", (q) => ({ taskId: q.taskId }), /malformed/],
+    ["null", () => null, /malformed/],
+  ])("rejects %s, retries only that question and says why", async (_name, breakIt, reason) => {
+    const { llm, calls } = fakeLlm({
+      write: (t, round) => (t.taskId === "t1" && round === 1 ? breakIt(goodQuestion(t)) : goodQuestion(t)),
+    });
+    const { questions, report } = await run(llm);
+    expectUsable(questions);
+    expect(report.llmQuestions).toBe(6);
+    expect(report.rejections).toHaveLength(1);
+    expect(report.rejections[0]!.reason).toMatch(reason);
+    const secondTry = JSON.parse(calls.filter((c) => c.purpose === "write")[1]!.user).tasks;
+    expect(secondTry).toHaveLength(1);
+  });
+
+  it("replaces a question the verifier keeps answering differently", async () => {
+    const { llm } = fakeLlm({
+      verify: (correct, taskId) => ({ taskId, correctOptions: taskId === "t2" ? [(correct[0]! % 4) + 1] : correct, answerable: true }),
+    });
+    const { questions, report } = await run(llm);
+    expectUsable(questions);
+    expect(questions.filter((q) => q.source === "fallback").map((q) => q.taskId)).toEqual(["t2"]);
+    expect(report.rejections).toHaveLength(2);
+  });
+
+  it("rejects a question the verifier says the rules do not answer", async () => {
+    const { llm } = fakeLlm({ verify: (correctOptions, taskId) => ({ taskId, correctOptions, answerable: false }) });
+    const { questions, report } = await run(llm);
+    expectUsable(questions);
+    expect(report.fallbackQuestions).toBe(6);
+  });
+
+  it.each<[string, Llm]>([
+    ["is down", async () => { throw new Error("LLM answered 503"); }],
+    ["returns nonsense", async () => "hello" as unknown],
+    ["fails only when verifying", async (req) => { if (req.purpose === "verify") throw new Error("timeout"); return fakeLlm().llm(req); }],
+  ])("still gives a full quiz when the LLM %s", async (_name, llm) => {
+    const { questions, report } = await run(llm);
+    expectUsable(questions);
+    expect(report.fallbackQuestions).toBe(6);
+    expect(report.errors).toHaveLength(1);
+  });
+});
+
+it("treats different spellings of a value as equal", () => {
+  expect(valuesIn("4 PM, $18 and 2.0 m")).toEqual(valuesIn("4:00 pm, $18.00 and 2 m"));
+});
